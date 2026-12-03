@@ -2,6 +2,8 @@
 
 ## Scope and autonomy
 
+- Work on one module at a time by default. Limit implementation, context gathering, testing, and documentation to the affected module. Inspect other modules only when necessary to understand dependencies or integration contracts. Obtain approval before expanding the implementation scope.
+
 - Read the relevant code and documentation before editing. Follow the approved scope and architecture.
 - Make routine implementation decisions autonomously. Challenge questionable decisions with concrete alternatives, but obtain approval before changing scope, architecture, public contracts, or introducing significant dependencies.
 - Fix directly related issues when necessary. Do not refactor unrelated modules, implement future features, or overwrite unrelated user changes.
