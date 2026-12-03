@@ -23,3 +23,6 @@
 /bin/
 /dist/
 /ctph
+
+# Internal research and working documents
+/docs/internal/

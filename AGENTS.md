@@ -62,3 +62,12 @@ Keep documentation and code aligned in the same change. Read and update only rel
 4. Briefly report changes, relevant files, checks performed or omitted, and unresolved issues or decisions requiring approval.
 
 Avoid unnecessary planning, overengineering, redundant verification, and lengthy reports. Prioritize effective progress without sacrificing correctness or security.
+
+
+## Internal documentation
+
+- Store internal research, experimental results, and technical reports under `docs/internal/`.
+- Use the `research/`, `experiments/`, and `reports/` subdirectories only when necessary.
+- Transfer relevant and lasting findings to the corresponding official documentation.
+- Avoid duplicating official documentation or generating reports for trivial changes.
+- Never force-add internal documentation to Git.

@@ -4,7 +4,7 @@
 
 Reuse the core of [certstream-server-go](https://github.com/d-Rickyy-b/certstream-server-go), study its original behavior, and adapt it into a specialized local process. A WebSocket server is unnecessary if the detector consumes events directly in memory. CertPhish does not need to listen for incoming connections to query public CT logs.
 
-First test upstream without modifications; then integrate the detector and remove unnecessary components. Preserve the collection core as much as possible. Retain it if it performs adequately; reconsider a custom collector only when demonstrated limitations justify it. Pin the exact upstream version during development after verifying its status and license.
+First test upstream without modifications; then integrate the detector and remove unnecessary components. Preserve the collection core as much as possible. Retain it if it performs adequately; reconsider a custom collector only when demonstrated limitations justify it. The source baseline below identifies the recommended exact upstream revision; runtime qualification is still pending.
 
 ```mermaid
 flowchart TD
@@ -43,19 +43,106 @@ The diagram represents the logical flow; experimental replay must use a destinat
 
 These are modules within one application, not separate services or a requirement to create one package per row. Favor small, useful interfaces and avoid premature abstractions.
 
-## Upstream: retain versus remove
+## Upstream source baseline
 
-| Retain | Remove or disable if unnecessary |
-|---|---|
-| CT log discovery | WebSocket server and client management |
-| Traditional CT and Static CT | WebSocket stream serialization and compression |
-| X.509 and precertificate parsing | Kafka and NSQ integrations |
-| Concurrency, buffers, retries | Incoming HTTPS and unnecessary proxy configuration |
-| Indices and recovery | Prometheus exporter, subject to evaluation |
-| Log list updates and management | Unneeded original CLI/configuration; adapt |
+Status: source review completed on December 3, 2026. These are verified source findings and integration proposals, not implemented CertPhish behavior or measured runtime results. Upstream was inspected in a temporary checkout outside this repository; no upstream code or dependencies were incorporated, and no collector, build, test, or CT capture was run.
 
-This table is an adaptation target, not a code audit. First review internal dependencies and the `CertProcessor` interface mentioned during design discussions; verify whether it allows a custom processor to be inserted without altering the collector. Do not remove reliability mechanisms merely because they appear ancillary. Disable before removing; verify that collection still works. Record the upstream commit and modifications to facilitate updates.
+### Recommended revision and license
+
+Use **v1.10.1**, commit **`6ae7d175ed0d4c95e58258fc7c735160dc35e7c2`**, as the recommended baseline. GitHub lists it as the latest stable release (September 13, 2026), and the tag resolves to that commit. It includes the v1.10.0 Static CT partial-tile/refetch fixes and worker-index reload fix, plus the duplicate-client registration fix. A stable release is an appropriate starting point, not evidence of operational reliability. Sources: [release][release], [changelog][changelog], [version and configuration][configuration].
+
+The [MIT license][license] permits reuse and modification, provided the copyright notice (`Copyright (c) 2022 d-Rickyy-b`) and permission notice remain in copies or substantial portions. Preserve the full upstream license and attribution when adaptation is authorized. The pinned [go.mod][dependencies] declares Go 1.25.0 and exact dependency versions; this review does not establish compatibility with CertPhish's future toolchain or complete the third-party license inventory needed before redistribution.
+
+### Verified collection and distribution flow
+
+1. **Discovery.** `getAllLogs` downloads Google's default log list with a 30-second timeout, parses it through `loglist3`, merges configured classic/tiled logs, and applies operator/URL exclusions. `Watcher.updateLogs` skips retired logs, starts new workers keyed by normalized URL, and optionally stops workers absent from the current list. Refresh runs hourly. `drop_old_logs` governs this reconciliation in the implementation; it is not the historical-start policy, despite the misleading comment in `General`. Sources: [ct-loglist.go][loglist], [ct-watcher.go, lines 95–228][discovery], [general.go][general].
+2. **Parallel collection.** One worker goroutine per log selects traditional or tiled processing. Traditional CT uses Google's `client`/`scanner` with continuous scanning, batches of 256, one parallel fetcher and one parsing worker per log, and both certificate and precertificate callbacks. This bounds per-log concurrency, not the total number of logs. Sources: [worker lifecycle and scanner setup][workers].
+3. **Static CT.** `StaticCTClient` reads `/checkpoint`, uses its size to fetch binary `/tile/data/<path>` tiles of 256 leaves, and converts them into `ct.RawLogEntry` for the same callbacks. It skips entries below its next index and increments that index after each callback. Partial tiles are deferred until full or until the one-minute deferral expires. Polling uses jittered backoff of 2–15 seconds, factor 1.3, reset after full-tile progress. Full-tile/checkpoint errors propagate to worker restart; partial-tile errors are logged and reconsidered on later polls. Sources: [ct-tiled.go][tiled].
+4. **Parsing.** Callbacks use `ParseCertstreamEntry` to build `models.Entry`: log identity/type/index, CT and observation timestamps, certificate/precertificate type, SAN names plus non-CA CN, validity, issuer/subject, hashes, DER and chain information where available. Conversion or chain-parsing failures discard that event with a log message. Static conversion does not populate the certificate chain; equivalent field completeness across protocols must not be assumed. Sources: [callbacks and handler][handoff], [ct-parser.go][parser], [models][models], [tile conversion, lines 191–233][tileconversion].
+5. **Handoff and distribution.** A shared channel holds 5,000 structured entries. A single `certHandler` forwards entries to `Dispatcher.MessageQueue`, updates per-log metrics/index, and retains every thousandth event for the web example. The dispatcher serializes every event into full, lite and domains-only JSON and calls registered clients sequentially under a read lock. WebSocket, Kafka and NSQ are downstream consumers, not CT acquisition mechanisms. Sources: [watcher constructors][watcher], [handler][handoff], [dispatcher][dispatcher], [server composition][composition].
+
+### Buffers, indices, recovery and retry limits
+
+- Validated defaults are 1,000 scanner entries per traditional log, 10,000 dispatcher entries and 300 messages per client. The shared watcher channel is hardcoded to 5,000; `NewWatcherWithChannel` accepts a supplied channel. The deprecated `broadcastmanager` setting overrides the dispatcher size when nonzero. These are item counts, not a process-wide byte budget. Static tiles and log lists use `io.ReadAll` without an explicit response-size cap. Sources: [general.go][general], [configuration defaults][configuration], [watcher][watcher], [tile fetch][tilefetch], [log-list fetch][loglist].
+- The pinned Google scanner dependency uses inclusive `StartIndex`, fetches the remainder of short responses, and retries failed ranges until cancellation. Continuous STH polling uses jittered 1–30 second exponential backoff (factor 2), waits up to 45 seconds for batch-sized growth, then accepts smaller growth. Initial scanner preparation can return an STH error to the outer worker. Sources: [dependency fetcher, v1.3.3][fetcher], [dependency scanner][scanner].
+- The outer worker reloads its index from `metrics.Metrics` before restart and sleeps five seconds for general errors. Client-creation failures, initial STH/checkpoint failures and errors containing `no such host` terminate that worker; an hourly discovery pass can recreate it while other workers keep the watcher alive. Discovery failure only logs and returns. There is no universal immediate retry or `Retry-After` handling in the wrapper. Sources: [worker restart][workers], [discovery][discovery].
+- Recovery is disabled by default: workers start from the latest STH/checkpoint, including on outer restart, potentially skipping intervening events. With recovery enabled, the normalized log URL selects the stored index; absent entries resolve to zero and can trigger historical catch-up. The index file is loaded at start, saved every 30 seconds, and saved by `Stop` before cancellation. Writes use a sibling temporary file, file sync/close, then rename. Empty, invalid or unreadable index files can panic; a missing file is created. Sources: [watcher start/stop][watcher], [worker modes][workers], [logmetrics.go][logmetrics], [configuration][configuration].
+- Persisted indices represent the last event forwarded to the dispatcher, not the next unread entry or a consumer acknowledgement. Restarting at that inclusive position can replay events. Queued/unconsumed events may already be checkpointed; `BaseClient.Write` drops on a full client buffer. Thus source recovery is not an end-to-end durability or exactly-once guarantee. The Static CT in-memory index advances even if a parsing callback rejects an entry. Sources: [handler][handoff], [index update and persistence][logmetrics], [client overflow][baseclient], [Static CT progression][tiled].
+
+### Integration seam and proposed strategy
+
+`CertProcessor` exposes `Write([]byte)`, `Close`, `Name`, `SubType` and `SkippedCerts`. A custom implementation could receive JSON in the same process without a WebSocket connection, but **it cannot consume structured entries without serialization**. `Write` has no error, acknowledgement or context contract; blocking it stalls other dispatcher clients, and inheriting `BaseClient` inherits its overflow drops. The configured processor factory only recognizes Kafka and NSQ. Sources: [CertProcessor][processor], [dispatcher][dispatcher], [BaseClient][baseclient], [factory][composition].
+
+**Proposal, not an approved new public contract:** after the unmodified runtime baseline, keep the watcher, protocol workers, parser and recovery machinery in an isolated adapted upstream subtree. Make the smallest handoff change at `certHandler`, after `models.Entry` parsing and before dispatcher JSON serialization, to feed a bounded in-memory adapter. Keep upstream types inside that boundary and translate into a small CertPhish-owned event model before the future detector. Preserve source URL/type, index, timestamps and certificate/precertificate context. This isolates replacement of the collector without requiring plugins, brokers or an inbound server.
+
+`NewWatcherWithChannel` alone is not a complete injection API: `Start` still launches `certHandler`, so an additional receiver would compete for events rather than subscribe to them. Also, relevant packages are under Go `internal/`; they cannot simply be imported from an unrelated CertPhish module. An isolated source adaptation is simpler than fighting that restriction or maintaining a second JSON path. No subtree layout, interface signature or source copy is introduced by this review. Sources: [watcher constructors/start][watcher], [handler][handoff], [module path][dependencies].
+
+### Component and dependency disposition
+
+The following classifications are recommendations for the later adaptation, not removals performed or validated now. Disable optional runtime consumers first; remove their source/dependencies only after checking the affected boundary.
+
+| Disposition | Components / dependencies | Source-based reason |
+|---|---|---|
+| Preserve | Discovery, classic and tiled workers, shared parser; `github.com/google/certificate-transparency-go v1.3.3` | Provides log-list/client/scanner/X.509 functionality and shared entry types: [discovery][discovery], [workers][workers], [parser][parser]. |
+| Preserve | Static CT tile decoder/polling; `golang.org/x/crypto v0.49.0`; `github.com/google/trillian v1.7.3` | `cryptobyte` parses tiles and Trillian supplies polling backoff; neither is only a web/broker dependency: [tiled][tiled]. |
+| Preserve, then decouple carefully | `metrics.LogMetrics`, index persistence, locking, channel bounds, cancellation and worker restart | Collection/recovery directly depend on them: [watcher][watcher], [logmetrics][logmetrics]. Do not delete the metrics package wholesale. |
+| Adapt | `certHandler`, entry model boundary and server orchestration | Handler imports web example storage and global dispatcher; `NewCertstreamServer` always creates the WebSocket server and `Start` requires one: [handoff][handoff], [composition][composition], [models][models]. |
+| Remove from adapted runtime | WebSocket clients/server, incoming TLS/proxy/IP handling, web examples; `chi/v5`, `gorilla/websocket` | Serve downstream inbound clients only; first sever handler/orchestration imports: [web server][webserver], [WebSocket client][websocket], [handoff][handoff]. Outgoing HTTPS to CT logs remains essential. |
+| Remove from adapted runtime | Kafka/NSQ producers, their reconnection/batching/compression; `segmentio/kafka-go`, `nsqio/go-nsq`; `internal/backoff` | Optional distribution paths: [Kafka][kafka], [NSQ][nsq]. The local backoff helper suppresses Kafka error logs; it is distinct from Trillian's CT retry/polling support: [local backoff][localbackoff]. |
+| Remove or adapt after decoupling | Dispatcher and full/lite/domains JSON generation/cache | Only needed for upstream distribution; structured handoff bypasses them: [dispatcher][dispatcher], [models][models]. Retain needed certificate fields, not the wire-format machinery. |
+| Optional exporter; retain counters/index state | `VictoriaMetrics/metrics v1.43.1`, Prometheus HTTP exposure | HTTP exposure can be disabled, but metric objects still initialize and `LogMetrics.Init` registers gauges: [exporter][exporter], [logmetrics][logmetrics], [composition][composition]. Removing the dependency needs explicit decoupling. |
+| Adapt, dependency choice pending | Upstream CLI, YAML configuration/global `AppConfig`; `cobra`, `viper` | Needed to bootstrap upstream; collector reads global configuration. Replace only the irrelevant server settings/composition, preserving collection/recovery options: [CLI root][cliroot], [configuration][configuration], [general][general]. No CLI/config library choice is made here. |
+| Exclude from adapted runtime | `cmd/certpicker`, Docker packaging and upstream deployment assets | Separate utility/distribution entry points, not imports of the watcher; [certpicker][certpicker], [server entry point][cliroot]. Preserve required notices in any later source reuse. |
+
+[go.mod][dependencies] also pins indirect dependencies (including compression, configuration, networking and protobuf/gRPC packages). Removal of a direct consumer does not prove that all its transitive dependencies disappear: the CT libraries may share them. Exact pruning and third-party notices require a later import/module-graph check after the authorized adaptation, without opportunistic version upgrades.
+
+### Risks and pending decisions
+
+Verified source limitations requiring later validation, rather than speculative fixes now:
+
+- **Delivery and restart semantics:** decide inclusive replay/deduplication policy, initial catch-up versus tailing for unknown logs, overload behavior and the point at which a checkpoint is safe relative to adapter acceptance. Keep existing recovery until a separately justified change is approved; do not promise lossless detection from the current index mechanism.
+- **Shutdown:** `Stop` saves before cancelling; signal handling calls `os.Exit(0)` immediately after `Stop`. It does not wait for consumer/dispatcher drain. `certHandler` receives without checking channel closure, while `Start` closes that channel after workers finish. Assess these paths with bounded tests in the later stage before claiming graceful drain: [watcher][watcher], [handler][handoff], [signal handler][composition].
+- **Failure recovery:** initial discovery with zero workers can let `Start` finish before an hourly retry; initial per-log STH/checkpoint/DNS failures do not get the general five-second restart. Confirm the required recovery behavior before changing it: [watcher][watcher], [workers][workers].
+- **Static CT fidelity and trust:** conversion omits chain data and builds precertificates differently from traditional raw entries; verify precertificate parsing, hashes/DER and field parity on bounded fixtures. Checkpoint parsing extracts origin/size/hash without verifying its signature or Merkle consistency; do not characterize this as authenticated CT verification: [tile conversion][tileconversion], [checkpoint parsing][checkpoint], [parser][parser].
+- **Resources and performance:** queue capacities do not guarantee bounded total bytes; response reads and total log count also matter. Throughput, lag (including deliberate partial-tile delay), memory, network traffic and proposed JSON savings remain unmeasured. No tuning is justified yet.
+- **Integration maintenance:** choose the source-subtree layout and final handoff/lifecycle contract during adaptation approval. Record the pin, preserve license/attribution and keep a minimal upstream diff. Go/toolchain compatibility, removable transitive dependencies and redistribution notices remain pending.
+
+The next baseline task remains a separately authorized, bounded run of unmodified upstream. This review neither starts that task nor advances to collector adaptation.
 
 ## Processing and performance
 
 The initial filter uses local event data; only relevant candidates proceed to external queries. Deduplication must not conceal new evidence (for example, another SAN or a new observation). Eliminating intermediate WebSocket/JSON may reduce processing and dependencies but does not guarantee lower CT network traffic; measure it. Limits, queues, and batch sizes depend on an actual baseline rather than earlier estimates.
+
+<!-- Source links are pinned to the reviewed upstream revision. -->
+[release]: https://github.com/d-Rickyy-b/certstream-server-go/releases/tag/v1.10.1
+[changelog]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/CHANGELOG.md
+[license]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/LICENSE
+[dependencies]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/go.mod
+[configuration]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/config/config.go
+[loglist]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/certificatetransparency/ct-loglist.go
+[general]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/config/general.go
+[discovery]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/certificatetransparency/ct-watcher.go#L95-L228
+[workers]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/certificatetransparency/ct-watcher.go#L350-L505
+[watcher]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/certificatetransparency/ct-watcher.go#L31-L335
+[handoff]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/certificatetransparency/ct-watcher.go#L507-L570
+[tiled]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/certificatetransparency/ct-tiled.go#L235-L441
+[tileconversion]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/certificatetransparency/ct-tiled.go#L191-L233
+[tilefetch]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/certificatetransparency/ct-tiled.go#L407-L441
+[checkpoint]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/certificatetransparency/ct-tiled.go#L443-L489
+[parser]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/certificatetransparency/ct-parser.go
+[models]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/models/certstream.go
+[dispatcher]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/broadcast/dispatcher.go
+[composition]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/certstream/certstream.go
+[logmetrics]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/metrics/logmetrics.go
+[baseclient]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/broadcast/baseclient.go
+[processor]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/broadcast/certprocessor.go
+[webserver]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/web/server.go
+[websocket]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/broadcast/websocketclient.go
+[kafka]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/broadcast/kafkaclient.go
+[nsq]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/broadcast/nsqclient.go
+[localbackoff]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/backoff/backoff.go
+[exporter]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/internal/metrics/prometheus.go
+[cliroot]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/cmd/certstream-server-go/root.go
+[certpicker]: https://github.com/d-Rickyy-b/certstream-server-go/blob/6ae7d175ed0d4c95e58258fc7c735160dc35e7c2/cmd/certpicker/main.go
+[fetcher]: https://github.com/google/certificate-transparency-go/blob/v1.3.3/scanner/fetcher.go#L109-L301
+[scanner]: https://github.com/google/certificate-transparency-go/blob/v1.3.3/scanner/scanner.go

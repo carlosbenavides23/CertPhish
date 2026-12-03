@@ -1,6 +1,6 @@
 # Development roadmap
 
-Current status: scope defined; no implementation, builds, or tests performed. The following stages are a proposed work sequence, not dates or delivery promises.
+Current status: scope defined; the first upstream-baseline task (source, configuration, interface and license review) is complete. No implementation, collector execution, CT captures, builds, or tests have been performed. The following stages are a proposed work sequence, not dates or delivery promises.
 
 ## Stages
 
@@ -13,13 +13,22 @@ Current status: scope defined; no implementation, builds, or tests performed. Th
 
 Stages may overlap if simpler; they do not require ceremonies, microservices, or a separate project per module.
 
+## Upstream baseline progress
+
+- [x] Source review: recommend stable `v1.10.1`, commit `6ae7d175ed0d4c95e58258fc7c735160dc35e7c2`; verify MIT license, classic/Static CT flow, concurrency, buffers, indices, recovery, retry boundaries and dependency roles. Findings and pinned source references are consolidated in [Architecture](ARCHITECTURE.md#upstream-source-baseline).
+- [x] Evaluate the integration seam: `CertProcessor` receives serialized JSON, not structured certificates. Recommend a later bounded adapter at the structured `certHandler` handoff; keep upstream types inside the collector boundary. This is a proposal, not an implemented or finalized interface.
+- [ ] Run unmodified upstream locally under separately authorized bounded conditions; measure stream behavior and resource use. Runtime reliability, protocol field parity, recovery and shutdown remain unverified.
+- [ ] Use those measurements to qualify the baseline and decide adaptation details. No collector adaptation or component removal has started.
+
+The source review completes only the first task of stage 1, not the whole stage. The recommended pin is recorded for reproducibility; no upstream code or permanent dependencies have been incorporated.
+
 ## Finalized decisions
 
 CertPhish name, `ctph` CLI, Go, CertStream Go adaptation, modular architecture, manual local execution, hybrid detection, three priority levels, medium/high persistence, SQLite/JSONL, 30-day default retention, configurable YAML, independent investigation states, reproducible experimentation, configurable limits, execution without root or inbound ports, GitHub Releases distribution, and planned MIT license.
 
 ## Decisions pending implementation or measurement
 
-- Exact upstream version, integration interface, dependencies that can actually be removed, and fork maintenance.
+- Runtime qualification of the recommended upstream pin; final integration/lifecycle interface, source layout, dependencies actually removable after decoupling, third-party notices, and upstream maintenance.
 - Physical SQLite schema, driver, indices and migrations; final paths.
 - Specific algorithms, verified brand catalog, normalization, weights and thresholds, profiles, and enrichment sources.
 - Cache, batch and queue sizes; concurrency, network limits, overload behavior, and measurable objectives.
