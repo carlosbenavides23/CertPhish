@@ -1,0 +1,25 @@
+# Local data and state
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+/data/
+/logs/
+/samples/
+/backups/
+/runtime/
+/config.local.yaml
+/rules.local.yaml
+/brands.local.yaml
+/allowlist.local.yaml
+.env
+.env.*
+# Build output
+/bin/
+/dist/
+/ctph
