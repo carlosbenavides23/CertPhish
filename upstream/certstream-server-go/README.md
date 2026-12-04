@@ -6,7 +6,11 @@ CertPhish adaptations:
 
 - Task 2.2 introduced a structured standard-library event contract and bounded internal delivery with independent ownership and explicit loss counters.
 - Task 2.3.2 made that delivery path mandatory, adapted local composition, removed inbound servers/broker distribution and wire JSON helpers, and separated index/counter state from the removed Prometheus exporter.
-- Protocol workers, parsing/chain rejection, retries, source-index semantics and checkpoint representation remain based on the pinned implementation. Full shutdown/recovery qualification remains pending.
+- Protocol workers, parsing/chain rejection, retries, source-index semantics and checkpoint representation remain based on the pinned implementation. Task 2.4.2 adds controlled shutdown and conservative source recovery with the limitations below.
+
+- Task 2.4.2 separates source stop from delivery abort, adds sealed drain and 25/30-second shutdown budgets, orders generation handoffs, validates/serializes checkpoint recovery and exposes explicit loss/uncertain outcomes. Parser acceptance and protocol concurrency remain unchanged; duplicate per-rejection parser diagnostics are replaced by aggregate callback counts.
+
+Checkpoints retain their existing inclusive numeric positions and do not acknowledge consumers. Complete delivery, universal crash durability and termination of uncooperative goroutines are not promised. Only the executable forces process exit; cross-process checkpoint-path ownership remains the operator's responsibility.
 
 The Go module path is retained for internal package compatibility. Go 1.25.0 or newer is required. From this directory:
 

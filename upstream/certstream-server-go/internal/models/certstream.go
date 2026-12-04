@@ -4,6 +4,8 @@ import "github.com/d-Rickyy-b/certstream-server-go/event"
 
 // Entry is the acquisition/parser envelope, not an external wire message.
 type Entry struct {
+	// Barrier acknowledges all earlier handoffs before a worker generation restarts.
+	Barrier     chan struct{} `json:"-"`
 	Data        Data
 	MessageType string
 }

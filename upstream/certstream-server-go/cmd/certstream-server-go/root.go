@@ -5,10 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
-	"os/signal"
-	"syscall"
 	"time"
 
 	"github.com/d-Rickyy-b/certstream-server-go/event"
@@ -18,7 +15,8 @@ import (
 )
 
 var rootCmd = &cobra.Command{
-	Use:   "certstream-server-go",
+	Use:           "certstream-server-go",
+	SilenceErrors: true, SilenceUsage: true,
 	Short: "CertPhish headless collector development runner",
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		version, err := cmd.Flags().GetBool("version")
@@ -37,14 +35,13 @@ var rootCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
-		defer stop()
-		return runDevelopment(ctx, cfg, cmd.ErrOrStderr())
+		return runDevelopment(cmd.Context(), cfg, cmd.ErrOrStderr())
 	},
 }
 
-func report(w io.Writer, s certstream.Snapshot) {
-	fmt.Fprintf(w, "collector ct_certificates=%d ct_precertificates=%d ct_processed=%d events_accepted=%d events_delivered=%d rejected_saturation=%d canceled=%d consumer_errors=%d\n", s.CT.Certificates, s.CT.Precertificates, s.CT.Certificates+s.CT.Precertificates, s.Delivery.Accepted, s.Delivery.Delivered, s.Delivery.Saturated, s.Delivery.Canceled, s.Delivery.ConsumerErrors)
+func report(w io.Writer, s certstream.Snapshot) error {
+	_, err := fmt.Fprintf(w, "collector ct_certificates=%d ct_precertificates=%d ct_processed=%d events_accepted=%d events_delivered=%d rejected_saturation=%d canceled=%d consumer_errors=%d expired=%d uncertain=%d rejected_terminal=%d queued=%d parser_rejected=%d acquisition_expired=%d acquisition_canceled=%d workers=%d degraded=%t\n", s.CT.Certificates, s.CT.Precertificates, s.CT.Certificates+s.CT.Precertificates, s.Delivery.Accepted, s.Delivery.Delivered, s.Delivery.Saturated, s.Delivery.Canceled, s.Delivery.ConsumerErrors, s.Delivery.Expired, s.Delivery.Uncertain, s.Delivery.RejectedTerminal, s.Delivery.Queued, s.CT.ParserRejected, s.CT.AcquisitionExpired, s.CT.AcquisitionCanceled, s.Source.Workers, s.Source.Degraded)
+	return err
 }
 
 // The development consumer accepts structured events without detection or retention.
@@ -56,6 +53,7 @@ func runDevelopment(ctx context.Context, cfg config.Config, stderr io.Writer) er
 	defer c.Close()
 	done := make(chan struct{})
 	reporterDone := make(chan struct{})
+	var reportingErr error
 	go func() {
 		defer close(reporterDone)
 		ticker := time.NewTicker(10 * time.Second)
@@ -63,17 +61,32 @@ func runDevelopment(ctx context.Context, cfg config.Config, stderr io.Writer) er
 		for {
 			select {
 			case <-ticker.C:
-				report(stderr, c.Snapshot())
+				if err := report(stderr, c.Snapshot()); err != nil {
+					reportingErr = err
+					c.Stop()
+					return
+				}
 			case <-done:
 				return
 			}
 		}
 	}()
+	noticeDone := make(chan struct{})
+	go func() {
+		defer close(noticeDone)
+		select {
+		case at := <-c.ShutdownStarted():
+			notifyShutdown(ctx, at)
+		case <-done:
+		}
+	}()
 	err = c.Start()
+	notifyShutdown(ctx, time.Now())
 	close(done)
+	<-noticeDone
 	<-reporterDone
-	report(stderr, c.Snapshot())
-	if err != nil && !(ctx.Err() != nil && errors.Is(err, ctx.Err())) {
+	err = errors.Join(err, reportingErr, report(stderr, c.Snapshot()))
+	if err != nil {
 		fmt.Fprintf(stderr, "collector terminated: %v\n", err)
 		return err
 	}
@@ -81,8 +94,15 @@ func runDevelopment(ctx context.Context, cfg config.Config, stderr io.Writer) er
 }
 
 func Execute() {
-	if err := rootCmd.Execute(); err != nil {
-		log.Print(err)
+	err := executeProcess(func(ctx context.Context) error {
+		err := rootCmd.ExecuteContext(ctx)
+		if err != nil {
+			notifyShutdown(ctx, time.Now())
+			fmt.Fprintf(rootCmd.ErrOrStderr(), "collector error: %v\n", err)
+		}
+		return err
+	})
+	if err != nil {
 		os.Exit(1)
 	}
 }

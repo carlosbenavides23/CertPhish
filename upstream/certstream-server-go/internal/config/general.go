@@ -77,7 +77,8 @@ func (g *General) Valid() bool {
 	g.ExcludedLogs = validExcludedLogs
 
 	if len(g.AdditionalLogs) == 0 && len(g.AdditionalTiledLogs) == 0 && g.DisableDefaultLogs {
-		log.Fatalln("Default logs are disabled, but no additional logs are configured. Please add at least one log to the config or enable default logs.")
+		log.Println("Default logs are disabled, but no additional logs are configured")
+		return false
 	}
 
 	if g.BufferSizes.CTLog <= 0 {

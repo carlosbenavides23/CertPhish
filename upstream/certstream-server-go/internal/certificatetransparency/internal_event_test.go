@@ -184,7 +184,7 @@ func TestHandoffProgressUnderSaturation(t *testing.T) {
 	}
 	cancel()
 	<-d.Done()
-	if d.Stats().Canceled != 2 {
+	if d.Stats().Canceled != 1 || d.Stats().ConsumerErrors != 1 {
 		t.Fatal("cancellation not accounted")
 	}
 }

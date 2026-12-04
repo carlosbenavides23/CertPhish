@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 
@@ -56,13 +55,13 @@ create-index will create and pre fill the ct-index.json file with the current va
 		if _, statErr := os.Stat(outFileAbsPath); statErr == nil {
 			if !force {
 				fmt.Printf("Output file '%s' already exists. Use --force to override it.\n", outFileAbsPath)
-				os.Exit(1)
+				return fmt.Errorf("output file already exists; use --force to replace it")
 			}
 		}
 
-		createErr := certstreamServer.CreateIndexFile(outFilePath)
+		createErr := certstreamServer.CreateIndexFile(cmd.Context(), outFilePath)
 		if createErr != nil {
-			log.Fatalf("Error while creating index file: %v", createErr)
+			return createErr
 		}
 
 		return nil

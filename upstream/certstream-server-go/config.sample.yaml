@@ -17,8 +17,9 @@ general:
   # Reconcile retired/removed logs on refresh; does not select historical start.
   drop_old_logs: true
   recovery:
-    # False tails current STH/checkpoint. True can start unknown logs at zero!
-    # Initialize current positions with create-index before enabling recovery.
+    # False starts at current positions on a new process; internal restarts reuse progress.
+    # True requires an existing valid checkpoint; unknown logs explicitly tail current size.
+    # A stored zero is valid and may request substantial history. Use create-index to initialize.
     enabled: false
     ct_index_file: ./ct_index.json
 # Acquisition channel: 5000 entries; internal delivery queue: 1000 events.

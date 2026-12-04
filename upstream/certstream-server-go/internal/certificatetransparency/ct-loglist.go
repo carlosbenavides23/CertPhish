@@ -7,17 +7,17 @@ import (
 	"log"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/d-Rickyy-b/certstream-server-go/internal/config"
+	"github.com/d-Rickyy-b/certstream-server-go/internal/metrics"
 	"github.com/google/certificate-transparency-go/loglist3"
 )
 
 var googleLogListFetcher = NewHTTPLogListFetcher(loglist3.LogListURL)
 
 type LogListFetcher interface {
-	Fetch() (loglist3.LogList, error)
+	Fetch(ctx context.Context) (loglist3.LogList, error)
 }
 
 type HTTPLogListFetcher struct {
@@ -29,11 +29,12 @@ func NewHTTPLogListFetcher(url string) *HTTPLogListFetcher {
 }
 
 // Fetch fetches the list of all CT logs from the provided LogList URL.
-func (f *HTTPLogListFetcher) Fetch() (loglist3.LogList, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+func (f *HTTPLogListFetcher) Fetch(ctx context.Context) (loglist3.LogList, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
 	httpClient := newHTTPClient()
+	defer httpClient.CloseIdleConnections()
 
 	req, newReqErr := http.NewRequestWithContext(ctx, http.MethodGet, f.LogListURL, nil)
 	if newReqErr != nil {
@@ -66,7 +67,7 @@ func (f *HTTPLogListFetcher) Fetch() (loglist3.LogList, error) {
 
 // getAllLogs returns a list of all CT logs - those from the Google list, if not disabled -
 // and additional logs provided via the config.
-func getAllLogs(logListFetcher LogListFetcher) (loglist3.LogList, error) {
+func getAllLogs(ctx context.Context, logListFetcher LogListFetcher) (loglist3.LogList, error) {
 	var allLogs loglist3.LogList
 	excludedOperators := []string{}
 	excludedLogs := []string{}
@@ -86,7 +87,7 @@ func getAllLogs(logListFetcher LogListFetcher) (loglist3.LogList, error) {
 	if !config.AppConfig.General.DisableDefaultLogs {
 		var err error
 
-		allLogs, err = logListFetcher.Fetch()
+		allLogs, err = logListFetcher.Fetch(ctx)
 		if err != nil {
 			log.Printf("Error fetching log list: %s\n", err)
 			return loglist3.LogList{}, fmt.Errorf("failed to fetch log list: %w", err)
@@ -229,10 +230,4 @@ func getAllLogs(logListFetcher LogListFetcher) (loglist3.LogList, error) {
 	return allLogs, nil
 }
 
-func normalizeCtlogURL(input string) string {
-	input = strings.TrimPrefix(input, "https://")
-	input = strings.TrimPrefix(input, "http://")
-	input = strings.TrimSuffix(input, "/")
-
-	return input
-}
+func normalizeCtlogURL(input string) string { return metrics.NormalizeKey(input) }

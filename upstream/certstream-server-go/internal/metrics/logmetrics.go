@@ -1,12 +1,17 @@
 package metrics
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"maps"
+	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,9 +29,12 @@ type (
 )
 
 var (
-	ProcessedCerts    int64
-	ProcessedPrecerts int64
-	Metrics           = LogMetrics{metrics: make(CTMetrics), index: make(CTCertIndex)}
+	ProcessedCerts      int64
+	ProcessedPrecerts   int64
+	ParserRejected      int64
+	AcquisitionExpired  int64
+	AcquisitionCanceled int64
+	Metrics             = LogMetrics{metrics: make(CTMetrics), index: make(CTCertIndex)}
 )
 
 // LogMetrics is a struct that holds a map of metrics for each CT log grouped by operator.
@@ -91,11 +99,6 @@ func (m *LogMetrics) Init(operator, url string) {
 	// if the operator exists but the url does not, create a new entry
 	if _, ok := m.metrics[operator][url]; !ok {
 		m.metrics[operator][url] = 0
-	}
-
-	// if url index does not exist, create a new entry
-	if _, ok := m.index[url]; !ok {
-		m.index[url] = 0
 	}
 
 }
@@ -173,147 +176,129 @@ func (m *LogMetrics) SetCTIndex(url string, index uint64) {
 	m.index[url] = index
 }
 
-// LoadCTIndex loads the last cert index processed for each CT url if it exists.
-func (m *LogMetrics) LoadCTIndex(ctIndexFilePath string) {
-	log.Println("Loading CT indexes from file: ", ctIndexFilePath)
-
-	m.mutex.Lock()
-	defer m.mutex.Unlock()
-
-	bytes, readErr := os.ReadFile(ctIndexFilePath)
-	if readErr != nil {
-		// Create the file if it doesn't exist
-		if os.IsNotExist(readErr) {
-			err := m.createCTIndexFile(ctIndexFilePath)
-			if err != nil {
-				log.Printf("Error creating CT index file: '%s'\n", ctIndexFilePath)
-				log.Panicln(err)
-			}
-
-			bytes = []byte("{}")
-		} else {
-			// If the file exists, but we can't read it, log the error and panic
-			log.Panicln(readErr)
-		}
-	}
-
-	m.index = make(CTCertIndex)
-
-	if len(bytes) == 0 || string(bytes) == "" {
-		log.Panicln("CT index file is empty!")
-		return
-	}
-
-	jerr := json.Unmarshal(bytes, &m.index)
-	if jerr != nil {
-		log.Printf("Error unmarshalling CT index file: '%s'\n", ctIndexFilePath)
-		log.Panicln(jerr)
-	}
-
-	log.Println("Successfully loaded saved CT indexes")
+// NormalizeKey preserves the existing URL-key convention.
+func NormalizeKey(key string) string {
+	key = strings.TrimPrefix(key, "https://")
+	key = strings.TrimPrefix(key, "http://")
+	return strings.TrimRight(key, "/")
+}
+func (m *LogMetrics) LookupCTIndex(key string) (uint64, bool) {
+	m.mutex.RLock()
+	defer m.mutex.RUnlock()
+	i, ok := m.index[key]
+	return i, ok
 }
 
-func (m *LogMetrics) createCTIndexFile(ctIndexFilePath string) error {
-	log.Printf("Specified CT index file does not exist, creating now: '%s'\n", ctIndexFilePath)
-
-	file, createErr := os.Create(ctIndexFilePath)
-	if createErr != nil {
-		log.Printf("Error creating CT index file: '%s'\n", ctIndexFilePath)
-		log.Panicln(createErr)
+// LoadCTIndex validates into a temporary map and never creates or overwrites a file.
+func (m *LogMetrics) LoadCTIndex(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read checkpoint: %w", err)
 	}
-	defer file.Close()
-
-	if m.index == nil {
-		m.index = make(CTCertIndex)
-	}
-
-	bytes, marshalErr := json.Marshal(m.index)
-	if marshalErr != nil {
-		return fmt.Errorf("failed to marshal index data: %w", marshalErr)
-	}
-
-	_, writeErr := file.Write(bytes)
-	if writeErr != nil {
-		log.Printf("Error writing to CT index file: '%s'\n", ctIndexFilePath)
-		log.Panicln(writeErr)
-	}
-
-	return nil
-}
-
-// SaveCertIndexesAtInterval saves the index of CTLogs at given intervals.
-// We first create a temp file and write the index data to it. Only then do we move the temp file to the actual
-// permanent index file. This prevents the last good index file from being clobbered if the program was shutdown/killed
-// in-between the write operation.
-func (m *LogMetrics) SaveCertIndexesAtInterval(ctx context.Context, interval time.Duration, ctIndexFilePath string) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if err := m.SaveCertIndexes(ctIndexFilePath); err != nil {
-				log.Printf("Error saving CT indexes at '%s': %s\n", ctIndexFilePath, err)
-			}
-		}
-	}
-}
-
-// SaveCertIndexes saves the index of CTLogs to a file.
-func (m *LogMetrics) SaveCertIndexes(ctIndexFilePath string) error {
-	tempFilePath := ctIndexFilePath + ".tmp"
-
-	// Get the index data
-	ctIndex := m.GetAllCTIndexes()
-
-	bytes, cerr := json.MarshalIndent(ctIndex, "", " ")
-	if cerr != nil {
-		log.Panic(cerr)
-	}
-
-	// Store index data in a temp file
-	err := storeTempFile(tempFilePath, bytes)
+	indexes, err := decodeIndexes(data)
 	if err != nil {
 		return err
 	}
-
-	// Atomically move the temp file to the permanent file
-	renameErr := os.Rename(tempFilePath, ctIndexFilePath)
-	if renameErr != nil {
-		return fmt.Errorf("could not rename CT index temp file: %w", renameErr)
-	}
-
+	m.mutex.Lock()
+	m.index = indexes
+	m.mutex.Unlock()
 	return nil
 }
-
-// storeTempFile stores the passed data in the tempFilePath.
-func storeTempFile(tempFilePath string, bytes []byte) error {
-	// Save data to a temporary file first
-	file, openErr := os.OpenFile(tempFilePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-	if openErr != nil {
-		return fmt.Errorf("could not save CT index to temporary file: %w", openErr)
+func decodeIndexes(data []byte) (CTCertIndex, error) {
+	d := json.NewDecoder(bytes.NewReader(data))
+	token, err := d.Token()
+	if err != nil {
+		return nil, fmt.Errorf("checkpoint object: %w", err)
 	}
-	defer file.Close()
-
-	truncateErr := file.Truncate(0)
-	if truncateErr != nil {
-		return fmt.Errorf("could not save CT index to temporary file: %w", truncateErr)
+	if token != json.Delim('{') {
+		return nil, errors.New("checkpoint must be a non-null object")
 	}
-
-	// TODO: check for short writes
-	_, writeErr := file.Write(bytes)
-	if writeErr != nil {
-		return fmt.Errorf("could not save CT index to temporary file: %w", writeErr)
+	result := make(CTCertIndex)
+	for d.More() {
+		token, err = d.Token()
+		if err != nil {
+			return nil, err
+		}
+		key, ok := token.(string)
+		if !ok {
+			return nil, errors.New("invalid checkpoint key")
+		}
+		normalized := NormalizeKey(key)
+		u, e := url.Parse("https://" + normalized)
+		if e != nil || u.Hostname() == "" || strings.TrimSpace(key) != key || u.RawQuery != "" || u.Fragment != "" || u.User != nil || strings.Contains(normalized, "://") {
+			return nil, fmt.Errorf("invalid checkpoint key %q", key)
+		}
+		if _, exists := result[normalized]; exists {
+			return nil, fmt.Errorf("conflicting normalized checkpoint key %q", key)
+		}
+		var value json.RawMessage
+		if err = d.Decode(&value); err != nil {
+			return nil, err
+		}
+		var index uint64
+		if string(value) == "null" {
+			return nil, errors.New("null checkpoint position")
+		}
+		if err = json.Unmarshal(value, &index); err != nil {
+			return nil, fmt.Errorf("checkpoint position %q: %w", key, err)
+		}
+		result[normalized] = index
 	}
-
-	syncErr := file.Sync()
-	if syncErr != nil {
-		return fmt.Errorf("could not save CT index to temporary file: %w", syncErr)
+	if _, err = d.Token(); err != nil {
+		return nil, err
 	}
+	if _, err = d.Token(); err != io.EOF {
+		return nil, errors.New("trailing checkpoint data")
+	}
+	return result, nil
+}
 
-	return nil
+// All process-local saves share a writer lock, including different LogMetrics instances.
+var checkpointWriter sync.Mutex
+
+func (m *LogMetrics) SaveCertIndexes(path string) error {
+	checkpointWriter.Lock()
+	defer checkpointWriter.Unlock()
+	return writeIndexes(path, m.GetAllCTIndexes())
+}
+func SaveIndexes(path string, indexes CTCertIndex) error {
+	checkpointWriter.Lock()
+	defer checkpointWriter.Unlock()
+	return writeIndexes(path, indexes)
+}
+func writeIndexes(path string, indexes CTCertIndex) error {
+	data, err := json.MarshalIndent(indexes, "", " ")
+	if err != nil {
+		return err
+	}
+	return replaceCheckpoint(path, data, defaultFileOps())
+}
+func (m *LogMetrics) SaveCertIndexesAtInterval(ctx context.Context, interval time.Duration, path string) error {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			if err := m.SaveCertIndexes(path); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// Reset is only legal while the process-wide collector ownership guard is held.
+func (m *LogMetrics) Reset() {
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+	m.metrics = make(CTMetrics)
+	m.index = make(CTCertIndex)
+	atomic.StoreInt64(&ProcessedCerts, 0)
+	atomic.StoreInt64(&ProcessedPrecerts, 0)
+	atomic.StoreInt64(&ParserRejected, 0)
+	atomic.StoreInt64(&AcquisitionExpired, 0)
+	atomic.StoreInt64(&AcquisitionCanceled, 0)
 }
 
 // GetProcessedCerts returns the total number of processed certificates.
@@ -339,9 +324,10 @@ func GetLogOperators() map[string][]string {
 // Snapshot copies synchronized per-log state. Process counters are atomic reads;
 // the snapshot is diagnostic, not a transaction or consumer acknowledgement.
 type Snapshot struct {
-	Certificates, Precertificates int64
-	Counts                        CTMetrics
-	Indexes                       CTCertIndex
+	Certificates, Precertificates                           int64
+	ParserRejected, AcquisitionExpired, AcquisitionCanceled int64
+	Counts                                                  CTMetrics
+	Indexes                                                 CTCertIndex
 }
 
 func (m *LogMetrics) Snapshot() Snapshot {
@@ -351,5 +337,5 @@ func (m *LogMetrics) Snapshot() Snapshot {
 	for operator, logs := range m.metrics {
 		counts[operator] = maps.Clone(logs)
 	}
-	return Snapshot{Certificates: GetProcessedCerts(), Precertificates: GetProcessedPrecerts(), Counts: counts, Indexes: maps.Clone(m.index)}
+	return Snapshot{ParserRejected: atomic.LoadInt64(&ParserRejected), AcquisitionExpired: atomic.LoadInt64(&AcquisitionExpired), AcquisitionCanceled: atomic.LoadInt64(&AcquisitionCanceled), Certificates: GetProcessedCerts(), Precertificates: GetProcessedPrecerts(), Counts: counts, Indexes: maps.Clone(m.index)}
 }

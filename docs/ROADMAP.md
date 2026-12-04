@@ -1,6 +1,6 @@
 # Development roadmap
 
-Current status: Stage 1 (Upstream baseline and research) is complete for its research and adaptation-planning objectives. Source review, bounded runtime observation, bottleneck comparison, and the proposed integration boundary are documented. The baseline is not a reliability qualification: bursty-load delivery, checkpoint recovery, graceful drain, full CT coverage, and long-duration stability remain open. Stage 2 has completed Task 2.1 source integration and its build/smoke validations; Task 2.2 internal event delivery is implemented and selectively validated; Tasks 2.3.1 dependency analysis and 2.3.2 headless component removal are complete; Task 2.4 has not started. The following stages are a proposed work sequence, not dates or delivery promises.
+Current status: Stage 1 (Upstream baseline and research) is complete for its research and adaptation-planning objectives. Source review, bounded runtime observation, bottleneck comparison, and the proposed integration boundary are documented. The baseline is not a reliability qualification: bursty-load delivery, checkpoint recovery, graceful drain, full CT coverage, and long-duration stability remain open. Stage 2 has completed Task 2.1 source integration and its build/smoke validations; Task 2.2 internal event delivery is implemented and selectively validated; Tasks 2.3.1 dependency analysis and 2.3.2 headless component removal are complete; Task 2.4 lifecycle and conservative source recovery are implemented and selectively validated; Task 2.5 has not started. The following stages are a proposed work sequence, not dates or delivery promises.
 
 ## Stages
 
@@ -49,7 +49,7 @@ Status: complete for the approved initial policy. Task 2.2 introduced opt-in del
 - [x] Expose exact aggregate saturation counts, separate cancellation/consumer-error accounting, and explicit session completion/error reporting; no automatic retries.
 - [x] Validate structured/legacy delivery, relevant fields and absence, traditional/Static CT certificates and precertificates, ownership, concurrent saturation, cancellation and consumer errors with selective offline tests.
 
-Delivery completeness, durable acknowledgement, checkpoint recovery and graceful queue draining remain unimplemented/unqualified. The initial capacity is not performance-calibrated. No detection or persistence consumer is implemented. Tasks 2.3.1 dependency analysis and 2.3.2 headless component removal are complete; Task 2.4 has not started.
+Delivery completeness, durable acknowledgement, checkpoint recovery and graceful queue draining remain unimplemented/unqualified. The initial capacity is not performance-calibrated. No detection or persistence consumer is implemented. Tasks 2.3.1 dependency analysis and 2.3.2 headless component removal are complete; Task 2.4 lifecycle and conservative source recovery are implemented and selectively validated; Task 2.5 has not started.
 
 ## Task 2.3 — Component removal
 
@@ -60,7 +60,19 @@ Delivery completeness, durable acknowledgement, checkpoint recovery and graceful
 - [x] Retain Cobra/Viper; reject known retired YAML/environment settings; update configuration sample and operation instructions.
 - [x] Reconcile dependencies without changing retained versions or Go minimum; compile the remaining command and perform selective offline/race validation of affected boundaries.
 
-No performance improvement is claimed. Full shutdown/drain coordination, checkpoint semantics/durability, corrupt-file recovery and unknown-log recovery policy remain Task 2.4 work and have not started. The runner's consumer is only a development sink, not detection or persistence. Full log coverage and long-duration stability remain unqualified.
+No performance improvement is claimed. The lifecycle/recovery limitations recorded at Task 2.3.2 completion are addressed by the Task 2.4 scope below; universal durability and delivery completeness remain unqualified. The runner's consumer is only a development sink, not detection or persistence. Full log coverage and long-duration stability remain unqualified.
+
+## Task 2.4 — Lifecycle and recovery
+
+- [x] Task 2.4.1: analyze the published headless collector, bounded shutdown, handoff ordering and source-recovery alternatives in ignored internal research.
+- [x] Task 2.4.2: enforce single-use/process-local ownership, idempotent stop, context-aware discovery, pre-published worker cancellation and safe acquisition closure; retain degraded discovery with zero workers.
+- [x] Separate acquisition stop from consumer abort; implement synchronized seal/drain and accepted-only terminal accounting, deadline losses, in-flight uncertainty and post-termination rejection counters.
+- [x] Apply one 25-second cooperative / 30-second global shutdown budget with executable-only deadline/second-signal force exit; preserve original errors and expose incomplete outcomes.
+- [x] Order generation handoffs before resume/replacement, preserve inclusive numeric checkpoint compatibility, tail unknown logs explicitly and reject positions beyond current size without resetting.
+- [x] Reject missing/invalid recovery files, distinguish known zero, initialize complete current-position maps, serialize periodic/final persistence and report pre-/post-rename failures.
+- [x] Validate relevant offline, file-fault, race and POSIX subprocess fixtures; preserve parser/chain/protocol tests and existing dependencies.
+
+No persistent queue, consumer transactional acknowledgement, new checkpoint format, new dependency, detection, SQLite or final CLI is introduced. Cross-process checkpoint-path exclusion is an operator requirement, not an implemented lock. Callback/file/diagnostic noncooperation can require forced process exit with incomplete cleanup. Full coverage, long-duration stability, complete delivery and universal crash durability remain unqualified. Task 2.5 has not started.
 
 ## Finalized decisions
 
@@ -68,13 +80,13 @@ CertPhish name, `ctph` CLI, Go, CertStream Go adaptation, modular architecture, 
 
 ## Decisions pending implementation or measurement
 
-- Reliable event delivery under bursty load; checkpoint persistence and recovery; graceful shutdown and queue draining; full CT log coverage and long-duration stability. These are unverified and pending.
+- Reliable complete delivery under bursty load, full CT log coverage and long-duration stability remain unqualified. Task 2.4 implements bounded cooperative draining and conservative source recovery with the documented limits; universal crash durability and cross-process locking are not guaranteed.
 - Final integration/lifecycle interface, source layout, dependencies actually removable after decoupling, third-party notices, and upstream maintenance.
 - Physical SQLite schema, driver, indices and migrations; final paths.
 - Specific algorithms, verified brand catalog, normalization, weights and thresholds, profiles, and enrichment sources.
 - Cache, batch and queue sizes; concurrency, network limits, overload behavior, and measurable objectives.
 - Process-control mechanism, final CLI syntax, JSON/JSONL and configuration contracts.
-- Exact checkpoint and recovery policy, retention of statistics/logs and samples.
+- Recovery/drain policy is implemented under the approved Task 2.4 scope; future historical catch-up controls and retention of statistics/logs/samples remain undecided.
 - Build configuration, platform compatibility, and release publishing.
 
 ## When to reconsider a custom collector

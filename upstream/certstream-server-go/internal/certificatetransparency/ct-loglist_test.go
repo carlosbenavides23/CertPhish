@@ -1,6 +1,7 @@
 package certificatetransparency
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -42,7 +43,7 @@ type mockLogListFetcher struct {
 	err     error
 }
 
-func (m *mockLogListFetcher) Fetch() (loglist3.LogList, error) {
+func (m *mockLogListFetcher) Fetch(context.Context) (loglist3.LogList, error) {
 	return m.loglist, m.err
 }
 
@@ -131,7 +132,7 @@ func TestGetAllLogs_DefaultLogsEnabled(t *testing.T) {
 	logListFetcher := newMockListFetcher(t, mockList, nil)
 	config.AppConfig.General.DisableDefaultLogs = false
 
-	result, err := getAllLogs(logListFetcher)
+	result, err := getAllLogs(context.Background(), logListFetcher)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -166,7 +167,7 @@ func TestGetAllLogs_DefaultLogsDisabled(t *testing.T) {
 
 	config.AppConfig.General.DisableDefaultLogs = true
 
-	result, err := getAllLogs(newMockListFetcher(t, mockList, nil))
+	result, err := getAllLogs(context.Background(), newMockListFetcher(t, mockList, nil))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -189,7 +190,7 @@ func TestGetAllLogs_FetcherError(t *testing.T) {
 
 	config.AppConfig.General.DisableDefaultLogs = false
 
-	_, err := getAllLogs(newMockListFetcher(t, emptyLogList, errors.New("mock error - can be ignored in test output")))
+	_, err := getAllLogs(context.Background(), newMockListFetcher(t, emptyLogList, errors.New("mock error - can be ignored in test output")))
 	if err == nil {
 		t.Fatal("expected error when fetcher fails, got nil")
 	}
@@ -209,7 +210,7 @@ func TestGetAllLogs_AdditionalLogs_NewOperator(t *testing.T) {
 		{Operator: "CustomOp", URL: "custom.example.com/log1/", Description: "Custom Log 1"},
 	}
 
-	result, err := getAllLogs(newMockListFetcher(t, emptyLogList, nil))
+	result, err := getAllLogs(context.Background(), newMockListFetcher(t, emptyLogList, nil))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -248,7 +249,7 @@ func TestGetAllLogs_AdditionalLogs_ExistingOperator(t *testing.T) {
 		{Operator: "Google", URL: "ct.googleapis.com/logs/custom/", Description: "Custom Google Log"},
 	}
 
-	result, err := getAllLogs(newMockListFetcher(t, mockList, nil))
+	result, err := getAllLogs(context.Background(), newMockListFetcher(t, mockList, nil))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -281,7 +282,7 @@ func TestGetAllLogs_AdditionalLogs_Multiple(t *testing.T) {
 		{Operator: "OperatorB", URL: "logb.example.com/log1/", Description: "Log B1"},
 	}
 
-	result, err := getAllLogs(newMockListFetcher(t, emptyLogList, nil))
+	result, err := getAllLogs(context.Background(), newMockListFetcher(t, emptyLogList, nil))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -317,7 +318,7 @@ func TestGetAllLogs_AdditionalLogs_Duplicates(t *testing.T) {
 		{Operator: "OperatorB", URL: "logb.example.com/log1/", Description: "Log B1"},
 	}
 
-	result, err := getAllLogs(newMockListFetcher(t, emptyLogList, nil))
+	result, err := getAllLogs(context.Background(), newMockListFetcher(t, emptyLogList, nil))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -351,7 +352,7 @@ func TestGetAllLogs_AdditionalTiledLogs_NewOperator(t *testing.T) {
 		{Operator: "TiledOp", URL: "tiled.example.com/log1/", Description: "Tiled Log 1"},
 	}
 
-	result, err := getAllLogs(newMockListFetcher(t, emptyLogList, nil))
+	result, err := getAllLogs(context.Background(), newMockListFetcher(t, emptyLogList, nil))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -390,7 +391,7 @@ func TestGetAllLogs_AdditionalTiledLogs_ExistingOperator(t *testing.T) {
 		{Operator: "Google", URL: "tiled.googleapis.com/logs/custom/", Description: "Custom Tiled"},
 	}
 
-	result, err := getAllLogs(newMockListFetcher(t, mockList, nil))
+	result, err := getAllLogs(context.Background(), newMockListFetcher(t, mockList, nil))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -425,7 +426,7 @@ func TestGetAllLogs_AdditionalTiledLogs_Duplicates(t *testing.T) {
 		{Operator: "OperatorB", URL: "logb.example.com/log1/", Description: "Log B1"},
 	}
 
-	result, err := getAllLogs(newMockListFetcher(t, emptyLogList, nil))
+	result, err := getAllLogs(context.Background(), newMockListFetcher(t, emptyLogList, nil))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -460,7 +461,7 @@ func TestGetAllLogs_MixedAdditionalLogs(t *testing.T) {
 		{Operator: "MixedOp", URL: "tiled.example.com/log/", Description: "Tiled Log"},
 	}
 
-	result, err := getAllLogs(newMockListFetcher(t, emptyLogList, nil))
+	result, err := getAllLogs(context.Background(), newMockListFetcher(t, emptyLogList, nil))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -500,7 +501,7 @@ func TestGetAllLogs_ExcludedOperator(t *testing.T) {
 	config.AppConfig.General.DisableDefaultLogs = false
 	config.AppConfig.General.ExcludedLogs = []config.LogConfig{{Operator: "Google"}}
 
-	result, err := getAllLogs(newMockListFetcher(t, mockList, nil))
+	result, err := getAllLogs(context.Background(), newMockListFetcher(t, mockList, nil))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -530,7 +531,7 @@ func TestGetAllLogs_ExcludedLogByURLWithNormalization(t *testing.T) {
 	config.AppConfig.General.DisableDefaultLogs = false
 	config.AppConfig.General.ExcludedLogs = []config.LogConfig{{URL: "ct.googleapis.com/logs/xenon2024"}}
 
-	result, err := getAllLogs(newMockListFetcher(t, mockList, nil))
+	result, err := getAllLogs(context.Background(), newMockListFetcher(t, mockList, nil))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -556,7 +557,7 @@ func TestGetAllLogs_ExcludedTiledLogByURL(t *testing.T) {
 	config.AppConfig.General.DisableDefaultLogs = false
 	config.AppConfig.General.ExcludedLogs = []config.LogConfig{{URL: "https://ct.cloudflare.com/logs/raio2025h2b"}}
 
-	result, err := getAllLogs(newMockListFetcher(t, mockList, nil))
+	result, err := getAllLogs(context.Background(), newMockListFetcher(t, mockList, nil))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -580,7 +581,7 @@ func TestGetAllLogs_ExcludedRulesApplyToAdditionalLogs(t *testing.T) {
 	}
 	config.AppConfig.General.ExcludedLogs = []config.LogConfig{{Operator: "Custom"}}
 
-	result, err := getAllLogs(newMockListFetcher(t, emptyLogList, nil))
+	result, err := getAllLogs(context.Background(), newMockListFetcher(t, emptyLogList, nil))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

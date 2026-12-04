@@ -40,7 +40,7 @@ This command deserializes the config and checks for errors.`,
 
 		readConfErr := config.ValidateConfig(configPath)
 		if readConfErr != nil {
-			log.Fatalln(readConfErr)
+			return readConfErr
 		}
 
 		log.Println("Config file is valid!")

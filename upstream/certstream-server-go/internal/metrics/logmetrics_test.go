@@ -1,267 +1,184 @@
 package metrics
 
 import (
-	"encoding/json"
+	"bytes"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
-	"time"
 )
 
-func TestCreateCTIndexFile_InitializesNilIndex(t *testing.T) {
-	m := &LogMetrics{metrics: make(CTMetrics), index: nil}
-	path := filepath.Join(t.TempDir(), "ct_index.json")
-
-	err := m.createCTIndexFile(path)
-	if err != nil {
-		t.Fatalf("expected no error, got: %v", err)
+func newMetrics() *LogMetrics { return &LogMetrics{metrics: make(CTMetrics), index: make(CTCertIndex)} }
+func TestLoadCheckpointValidation(t *testing.T) {
+	for _, data := range []string{"", "null", "[]", "{", "{\"log\":null}", "{\"log\":-1}", "{\"log\":1.5}", "{\"log\":18446744073709551616}", "{\"log\":\"1\"}", "{} {}", "{\"https://ct.example/log\":1,\"ct.example/log/\":2}", "{\"ct.example\":1,\"ct.example\":1}"} {
+		t.Run(data, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "index.json")
+			if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			m := newMetrics()
+			m.SetCTIndex("old.example", 9)
+			if err := m.LoadCTIndex(path); err == nil {
+				t.Fatalf("accepted %q", data)
+			}
+			unchanged, _ := os.ReadFile(path)
+			if string(unchanged) != data || m.GetCTIndex("old.example") != 9 {
+				t.Fatal("failure modified old state/file")
+			}
+		})
 	}
-
-	if m.index == nil {
-		t.Fatal("expected index to be initialized, but it is nil")
+	path := filepath.Join(t.TempDir(), "absent.json")
+	if err := newMetrics().LoadCTIndex(path); err == nil {
+		t.Fatal("missing accepted")
 	}
-
-	data, readErr := os.ReadFile(path)
-	if readErr != nil {
-		t.Fatalf("expected file to exist, got read error: %v", readErr)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("missing file created")
 	}
-
-	var parsed CTCertIndex
-	if jsonErr := json.Unmarshal(data, &parsed); jsonErr != nil {
-		t.Fatalf("expected valid JSON, got: %v", jsonErr)
+	if err := newMetrics().LoadCTIndex(t.TempDir()); err == nil {
+		t.Fatal("directory accepted")
 	}
-
-	if len(parsed) != 0 {
-		t.Fatalf("expected empty index, got %d entries", len(parsed))
-	}
-}
-
-func TestCreateCTIndexFile_WritesExistingIndexData(t *testing.T) {
-	index := CTCertIndex{
-		"https://ct.example.com/log": 42,
-		"https://ct.other.com/log":   100,
-	}
-	m := &LogMetrics{metrics: make(CTMetrics), index: index}
-	path := filepath.Join(t.TempDir(), "ct_index.json")
-
-	err := m.createCTIndexFile(path)
-	if err != nil {
-		t.Fatalf("expected no error, got: %v", err)
-	}
-
-	data, readErr := os.ReadFile(path)
-	if readErr != nil {
-		t.Fatalf("expected file to exist, got read error: %v", readErr)
-	}
-
-	var parsed CTCertIndex
-	if jsonErr := json.Unmarshal(data, &parsed); jsonErr != nil {
-		t.Fatalf("expected valid JSON, got: %v", jsonErr)
-	}
-
-	for key, expectedVal := range index {
-		gotVal, ok := parsed[key]
-		if !ok {
-			t.Errorf("expected key %q in file, but not found", key)
-			continue
+	for _, data := range []string{"{}", "{\"https://ct.example/log/\":0}"} {
+		path := filepath.Join(t.TempDir(), "index.json")
+		os.WriteFile(path, []byte(data), 0600)
+		m := newMetrics()
+		if err := m.LoadCTIndex(path); err != nil {
+			t.Fatal(err)
 		}
-		if gotVal != expectedVal {
-			t.Errorf("for key %q: expected %d, got %d", key, expectedVal, gotVal)
+		_, ok := m.LookupCTIndex("unknown.example")
+		if ok {
+			t.Fatal("invented index")
+		}
+		if data != "{}" {
+			if i, ok := m.LookupCTIndex("ct.example/log"); !ok || i != 0 {
+				t.Fatal("valid zero lost")
+			}
 		}
 	}
 }
-
-func TestCreateCTIndexFile_ReturnsErrorForInvalidPath(t *testing.T) {
-	m := &LogMetrics{metrics: make(CTMetrics), index: make(CTCertIndex)}
-	// Use a path inside a non-existent directory to trigger os.Create failure.
-	path := filepath.Join(t.TempDir(), "nonexistent", "ct_index.json")
-
-	defer func() {
-		if r := recover(); r == nil {
-			t.Fatal("expected panic for invalid path, but did not panic")
-		}
-	}()
-
-	_ = m.createCTIndexFile(path)
-}
-
-func TestLoadCTIndex_DoesNotDeadlockWhenFileMissing(t *testing.T) {
-	metrics := LogMetrics{metrics: make(CTMetrics), index: make(CTCertIndex)}
-	ctIndexPath := filepath.Join(t.TempDir(), "ct_index.json")
-	writeErr := os.WriteFile(ctIndexPath, []byte("{}"), 0o644)
-	if writeErr != nil {
-		t.Fatalf("failed to write test file: %v", writeErr)
-	}
-
-	done := make(chan struct{})
-	go func() {
-		metrics.LoadCTIndex(ctIndexPath)
-		close(done)
-	}()
-
-	select {
-	case <-done:
-		// ok
-	case <-time.After(200 * time.Millisecond):
-		t.Fatalf("LoadCTIndex appears to deadlock when index file is missing")
-	}
-}
-
-func TestLoadCTIndex_CreatesFileWhenMissing(t *testing.T) {
-	m := &LogMetrics{metrics: make(CTMetrics), index: make(CTCertIndex)}
-	path := filepath.Join(t.TempDir(), "ct_index.json")
-
-	m.LoadCTIndex(path)
-
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		t.Fatal("expected LoadCTIndex to create the file when missing, but file does not exist")
-	}
-
-	if len(m.index) != 0 {
-		t.Fatalf("expected empty index after loading missing file, got %d entries", len(m.index))
-	}
-}
-
-func TestLoadCTIndex_LoadsValidFile(t *testing.T) {
-	m := &LogMetrics{metrics: make(CTMetrics), index: make(CTCertIndex)}
-	path := filepath.Join(t.TempDir(), "ct_index.json")
-
-	want := CTCertIndex{
-		"https://ct.example.com/log": 42,
-		"https://ct.other.com/log":   999,
-	}
-	data, marshalErr := json.Marshal(want)
-	if marshalErr != nil {
-		t.Fatalf("failed to marshal test data: %v", marshalErr)
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		t.Fatalf("failed to write test file: %v", err)
-	}
-
-	m.LoadCTIndex(path)
-
-	for url, expectedIdx := range want {
-		got := m.GetCTIndex(url)
-		if got != expectedIdx {
-			t.Errorf("url %q: expected index %d, got %d", url, expectedIdx, got)
-		}
-	}
-}
-
-func TestLoadCTIndex_LoadsEmptyJSONFile(t *testing.T) {
-	m := &LogMetrics{metrics: make(CTMetrics), index: make(CTCertIndex)}
-	path := filepath.Join(t.TempDir(), "ct_index.json")
-
-	if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
-		t.Fatalf("failed to write test file: %v", err)
-	}
-
-	m.LoadCTIndex(path)
-
-	if len(m.index) != 0 {
-		t.Fatalf("expected empty index, got %d entries", len(m.index))
-	}
-}
-
-func TestLoadCTIndex_LoadsEmptyFile(t *testing.T) {
-	m := &LogMetrics{metrics: make(CTMetrics), index: make(CTCertIndex)}
-	path := filepath.Join(t.TempDir(), "ct_index.json")
-
-	if err := os.WriteFile(path, []byte(""), 0o644); err != nil {
-		t.Fatalf("failed to write test file: %v", err)
-	}
-
-	defer func() {
-		if r := recover(); r == nil {
-			t.Errorf("expected panic, got none")
-		}
-	}()
-
-	m.LoadCTIndex(path)
-}
-
-func TestLoadCTIndex_OverwritesPreexistingIndex(t *testing.T) {
-	m := &LogMetrics{
-		metrics: make(CTMetrics),
-		index:   CTCertIndex{"https://old.example.com/log": 1},
-	}
-	path := filepath.Join(t.TempDir(), "ct_index.json")
-
-	want := CTCertIndex{"https://new.example.com/log": 77}
-	data, marshalErr := json.Marshal(want)
-	if marshalErr != nil {
-		t.Fatalf("failed to marshal test data: %v", marshalErr)
-	}
-
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		t.Fatalf("failed to write test file: %v", err)
-	}
-
-	m.LoadCTIndex(path)
-
-	if got := m.GetCTIndex("https://new.example.com/log"); got != 77 {
-		t.Errorf("expected new entry with index 77, got %d", got)
-	}
-	if got := m.GetCTIndex("https://old.example.com/log"); got != 0 {
-		t.Errorf("expected old entry to be gone (0), got %d", got)
-	}
-}
-
-func TestLoadCTIndex_PanicsOnInvalidJSON(t *testing.T) {
-	m := &LogMetrics{metrics: make(CTMetrics), index: make(CTCertIndex)}
-	path := filepath.Join(t.TempDir(), "ct_index.json")
-
-	if err := os.WriteFile(path, []byte("not valid json"), 0o644); err != nil {
-		t.Fatalf("failed to write test file: %v", err)
-	}
-
-	defer func() {
-		if r := recover(); r == nil {
-			t.Fatal("expected panic for invalid JSON, but did not panic")
-		}
-	}()
-
-	m.LoadCTIndex(path)
-}
-
-func TestLoadCTIndex_PanicsWhenDirectoryMissing(t *testing.T) {
-	m := &LogMetrics{metrics: make(CTMetrics), index: make(CTCertIndex)}
-	path := filepath.Join(t.TempDir(), "nonexistent", "ct_index.json")
-
-	defer func() {
-		if r := recover(); r == nil {
-			t.Fatal("expected panic when index file directory is missing, but did not panic")
-		}
-	}()
-
-	m.LoadCTIndex(path)
-}
-
 func TestCheckpointRoundTripAndSnapshot(t *testing.T) {
-	m := &LogMetrics{metrics: make(CTMetrics), index: make(CTCertIndex)}
-	m.Init("fixture", "https://ct.example/log")
-	m.Inc("fixture", "https://ct.example/log", 42)
+	m := newMetrics()
+	m.Init("fixture", "ct.example/log")
+	if _, ok := m.LookupCTIndex("ct.example/log"); ok {
+		t.Fatal("Init invented zero")
+	}
+	m.Inc("fixture", "ct.example/log", 42)
 	s := m.Snapshot()
-	s.Counts["fixture"]["https://ct.example/log"] = 999
-	s.Indexes["https://ct.example/log"] = 999
-	if m.GetCTIndex("https://ct.example/log") != 42 || m.Get("fixture", "https://ct.example/log") != 1 {
-		t.Fatal("snapshot aliases state")
+	s.Counts["fixture"]["ct.example/log"] = 999
+	s.Indexes["ct.example/log"] = 999
+	if m.GetCTIndex("ct.example/log") != 42 || m.Get("fixture", "ct.example/log") != 1 {
+		t.Fatal("snapshot aliases")
 	}
 	path := filepath.Join(t.TempDir(), "index.json")
 	if err := m.SaveCertIndexes(path); err != nil {
 		t.Fatal(err)
 	}
-	bytes, err := os.ReadFile(path)
-	if err != nil {
+	restored := newMetrics()
+	if err := restored.LoadCTIndex(path); err != nil {
 		t.Fatal(err)
 	}
-	var wire map[string]uint64
-	if err := json.Unmarshal(bytes, &wire); err != nil || len(wire) != 1 || wire["https://ct.example/log"] != 42 {
-		t.Fatalf("checkpoint format changed: %s", bytes)
+	if restored.GetCTIndex("ct.example/log") != 42 {
+		t.Fatal("round trip")
 	}
-	restored := &LogMetrics{metrics: make(CTMetrics), index: make(CTCertIndex)}
-	restored.LoadCTIndex(path)
-	if restored.GetCTIndex("https://ct.example/log") != 42 {
-		t.Fatal("checkpoint round trip failed")
+}
+func TestSerializedSaves(t *testing.T) {
+	m := newMetrics()
+	path := filepath.Join(t.TempDir(), "index.json")
+	var wg sync.WaitGroup
+	for i := range 12 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			m.Inc("fixture", "ct.example", uint64(i))
+			if err := m.SaveCertIndexes(path); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	restored := newMetrics()
+	if err := restored.LoadCTIndex(path); err != nil {
+		t.Fatal(err)
+	}
+	if restored.GetCTIndex("ct.example") != m.GetCTIndex("ct.example") {
+		t.Fatal("stale snapshot installed after newest source state")
+	}
+	files, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".certphish-index-*"))
+	if len(files) != 0 {
+		t.Fatal("temporary files retained")
+	}
+}
+
+type faultyFile struct {
+	name              string
+	closeErr, syncErr error
+	short             bool
+	bytes.Buffer
+}
+
+func (f *faultyFile) Name() string { return f.name }
+func (f *faultyFile) Close() error { return f.closeErr }
+func (f *faultyFile) Sync() error  { return f.syncErr }
+func (f *faultyFile) Write(b []byte) (int, error) {
+	if f.short {
+		return 0, nil
+	}
+	return f.Buffer.Write(b)
+}
+func TestPersistenceFailureStages(t *testing.T) {
+	sentinel := errors.New("injected I/O failure")
+	for _, stage := range []string{"create", "write", "sync", "close", "rename", "directory"} {
+		t.Run(stage, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "index.json")
+			os.WriteFile(path, []byte("old"), 0600)
+			f := &faultyFile{name: filepath.Join(dir, "temp")}
+			ops := defaultFileOps()
+			ops.create = func(string) (checkpointFile, error) {
+				if stage == "create" {
+					return nil, sentinel
+				}
+				return f, nil
+			}
+			ops.remove = func(string) error { return nil }
+			if stage == "write" {
+				f.short = true
+			}
+			if stage == "sync" {
+				f.syncErr = sentinel
+			}
+			if stage == "close" {
+				f.closeErr = sentinel
+			}
+			ops.rename = func(string, string) error {
+				if stage == "rename" {
+					return sentinel
+				}
+				return os.WriteFile(path, f.Bytes(), 0600)
+			}
+			ops.syncDir = func(string) error {
+				if stage == "directory" {
+					return sentinel
+				}
+				return nil
+			}
+			err := replaceCheckpoint(path, []byte("new"), ops)
+			var replacement *ReplacementError
+			if !errors.As(err, &replacement) || replacement.Installed != (stage == "directory") {
+				t.Fatalf("stage=%s err=%v", stage, err)
+			}
+			if stage == "write" && !errors.Is(err, io.ErrShortWrite) {
+				t.Fatal(err)
+			}
+			data, _ := os.ReadFile(path)
+			if stage == "directory" {
+				if string(data) != "new" {
+					t.Fatal("post-rename outcome missing")
+				}
+			} else if string(data) != "old" {
+				t.Fatal("old file lost before rename")
+			}
+		})
 	}
 }
