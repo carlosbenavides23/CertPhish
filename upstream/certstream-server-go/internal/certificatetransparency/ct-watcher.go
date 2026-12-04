@@ -14,11 +14,9 @@ import (
 	"time"
 
 	"github.com/d-Rickyy-b/certstream-server-go/event"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/broadcast"
 	"github.com/d-Rickyy-b/certstream-server-go/internal/config"
 	"github.com/d-Rickyy-b/certstream-server-go/internal/metrics"
 	"github.com/d-Rickyy-b/certstream-server-go/internal/models"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/web"
 
 	ct "github.com/google/certificate-transparency-go"
 	"github.com/google/certificate-transparency-go/client"
@@ -41,66 +39,54 @@ type Watcher struct {
 	cancelFunc context.CancelFunc
 }
 
-// NewWatcher creates a new Watcher.
+// NewWatcher constructs an index-initialization helper. Acquisition requires a delivery session.
 func NewWatcher() *Watcher {
-	certChan := make(chan models.Entry, 5000)
-
-	return &Watcher{
-		certChan: certChan,
-	}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Watcher{certChan: make(chan models.Entry, 5000), context: ctx, cancelFunc: cancel}
 }
 
-// NewWatcherWithChannel creates a new Watcher and initializes it with the provided cert channel.
-func NewWatcherWithChannel(certChan chan models.Entry) *Watcher {
-	return &Watcher{
-		certChan: certChan,
+// NewWatcherWithDelivery constructs a single-use collector with caller-owned delivery.
+func NewWatcherWithDelivery(ctx context.Context, delivery *event.Delivery) (*Watcher, error) {
+	if ctx == nil || delivery == nil || !delivery.Active() {
+		return nil, errors.New("active internal delivery session is required")
 	}
-}
-
-// NewWatcherWithDelivery adds an optional independent structured consumer.
-// The caller owns its context, observes Stats/Done/Err, and must cancel it.
-// Original JSON distribution remains enabled.
-func NewWatcherWithDelivery(delivery *event.Delivery) *Watcher {
 	w := NewWatcher()
+	w.cancelFunc()
+	w.context, w.cancelFunc = context.WithCancel(ctx)
 	w.delivery = delivery
-	return w
+	return w, nil
 }
 
-// Start starts the watcher. This method is blocking.
-func (w *Watcher) Start() {
-	w.context, w.cancelFunc = context.WithCancel(context.Background())
-
-	// Create new certChan if it doesn't exist yet
-	if w.certChan == nil {
-		w.certChan = make(chan models.Entry, 5000)
+// Start blocks until workers and the acquisition handoff finish. It does not drain delivery.
+func (w *Watcher) Start() error {
+	if w.context == nil {
+		return errors.New("active internal delivery session is required")
 	}
-
+	if err := w.context.Err(); err != nil {
+		return err
+	}
+	if w.delivery == nil || !w.delivery.Active() {
+		return errors.New("active internal delivery session is required")
+	}
+	defer w.cancelFunc()
 	if config.AppConfig.General.Recovery.Enabled {
 		ctIndexFilePath, err := filepath.Abs(config.AppConfig.General.Recovery.CTIndexFile)
 		if err != nil {
-			log.Printf("Error getting absolute path for CT index file: '%s', %s\n", config.AppConfig.General.Recovery.CTIndexFile, err)
-			return
+			return err
 		}
-
-		// Load saved CT indexes from provided index file
 		metrics.Metrics.LoadCTIndex(ctIndexFilePath)
-
-		// Start background job to save CTIndexes at regular intervals
-		storageInterval := time.Second * 30
-		go metrics.Metrics.SaveCertIndexesAtInterval(w.context, storageInterval, ctIndexFilePath)
+		go metrics.Metrics.SaveCertIndexesAtInterval(w.context, 30*time.Second, ctIndexFilePath)
 	}
-
-	// initialize the watcher with currently available logs
 	w.updateLogs()
-
 	log.Println("Started CT watcher")
-
-	go certHandlerWithDelivery(w.certChan, w.delivery)
+	handlerDone := make(chan struct{})
+	go func() { defer close(handlerDone); certHandlerWithDelivery(w.certChan, w.delivery) }()
 	go w.watchNewLogs()
-
-	// Wait for all workers to finish
 	w.wg.Wait()
 	close(w.certChan)
+	// The removed dispatcher can no longer keep this handoff alive after Start returns.
+	<-handlerDone
+	return nil
 }
 
 // watchNewLogs is a blocking method that continuously monitors the Google log list for new logs and starts
@@ -214,6 +200,12 @@ func (w *Watcher) addLogIfNew(operatorName, description, url string, isTiled boo
 	// Log is not being watched yet, so add it
 	w.wg.Add(1)
 
+	// Normalize before publishing the worker to discovery and starting its goroutine.
+	// The previous worker-side write raced with updateLogs reading ctURL.
+	url = strings.TrimRight(url, "/")
+	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
+		url = "https://" + url
+	}
 	lastCTIndex := metrics.Metrics.GetCTIndex(normURL)
 	ctWorker := worker{
 		name:         description,
@@ -361,12 +353,6 @@ type worker struct {
 // startDownloadingCerts starts downloading certificates from the CT log. This method is blocking.
 func (w *worker) startDownloadingCerts(ctx context.Context) {
 	ctx, w.cancel = context.WithCancel(ctx)
-
-	// Normalize CT URL. We remove trailing slashes and prepend "https://" if it's not already there.
-	w.ctURL = strings.TrimRight(w.ctURL, "/")
-	if !strings.HasPrefix(w.ctURL, "https://") && !strings.HasPrefix(w.ctURL, "http://") {
-		w.ctURL = "https://" + w.ctURL
-	}
 
 	log.Printf("Initializing worker for CT log: %s\n", w.ctURL)
 	defer log.Printf("Stopping worker for CT log: %s\n", w.ctURL)
@@ -553,36 +539,14 @@ func (w *worker) foundPrecertCallback(rawEntry *ct.RawLogEntry) {
 	atomic.AddInt64(&metrics.ProcessedPrecerts, 1)
 }
 
-// certHandler takes the entries out of the entryChan channel and broadcasts them to all clients.
-// Only a single instance of the certHandler runs per certstream server.
-func certHandler(entryChan chan models.Entry) {
-	certHandlerWithDelivery(entryChan, nil)
-}
-
+// certHandlerWithDelivery preserves source-progress bookkeeping independently
+// of acceptance by the internal consumer. Delivery exposes aggregate rejections.
 func certHandlerWithDelivery(entryChan chan models.Entry, delivery *event.Delivery) {
-	var processed uint64
 	for entry := range entryChan {
-		if delivery != nil && entry.Data.InternalEvent != nil {
-			// Rejections are exposed through aggregate Stats; never log per event.
+		if entry.Data.InternalEvent != nil {
 			_ = delivery.Submit(*entry.Data.InternalEvent)
 		}
-		processed++
-
-		if processed%1000 == 0 {
-			log.Printf("Processed %d entries | Queue length: %d\n", processed, len(entryChan))
-			// Every thousandth entry, we store one certificate as example
-			web.SetExampleCert(entry)
-		}
-
-		// Run JSON encoding in the background and send the result to the clients.
-		broadcast.ClientHandler.MessageQueue <- entry
-
-		// Update metrics
-		url := entry.Data.Source.NormalizedURL
-		operator := entry.Data.Source.Operator
-		index := entry.Data.CertIndex
-
-		metrics.Metrics.Inc(operator, url, index)
+		metrics.Metrics.Inc(entry.Data.Source.Operator, entry.Data.Source.NormalizedURL, entry.Data.CertIndex)
 	}
 }
 

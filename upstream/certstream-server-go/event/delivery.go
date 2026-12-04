@@ -105,3 +105,13 @@ func (d *Delivery) run(consume func(context.Context, Event) error) {
 		}
 	}
 }
+
+// Active rejects nil, zero-value, canceled and failed sessions at composition time.
+func (d *Delivery) Active() bool {
+	if d == nil {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ctx != nil && d.queue != nil && d.done != nil && d.err == nil && d.ctx.Err() == nil
+}

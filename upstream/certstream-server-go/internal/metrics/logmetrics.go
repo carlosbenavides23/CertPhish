@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -97,8 +98,6 @@ func (m *LogMetrics) Init(operator, url string) {
 		m.index[url] = 0
 	}
 
-	// Register the metric for this operator and url with Prometheus
-	Prometheus.RegisterLog(operator, url)
 }
 
 // Get the metric for a given operator and ct url.
@@ -319,12 +318,12 @@ func storeTempFile(tempFilePath string, bytes []byte) error {
 
 // GetProcessedCerts returns the total number of processed certificates.
 func GetProcessedCerts() int64 {
-	return ProcessedCerts
+	return atomic.LoadInt64(&ProcessedCerts)
 }
 
 // GetProcessedPrecerts returns the total number of processed precertificates.
 func GetProcessedPrecerts() int64 {
-	return ProcessedPrecerts
+	return atomic.LoadInt64(&ProcessedPrecerts)
 }
 
 // GetCertMetrics returns a copy of the internal metrics map.
@@ -335,4 +334,22 @@ func GetCertMetrics() CTMetrics {
 // GetLogOperators returns a map of operator names to a list of CT logs.
 func GetLogOperators() map[string][]string {
 	return Metrics.OperatorLogMapping()
+}
+
+// Snapshot copies synchronized per-log state. Process counters are atomic reads;
+// the snapshot is diagnostic, not a transaction or consumer acknowledgement.
+type Snapshot struct {
+	Certificates, Precertificates int64
+	Counts                        CTMetrics
+	Indexes                       CTCertIndex
+}
+
+func (m *LogMetrics) Snapshot() Snapshot {
+	m.mutex.RLock()
+	defer m.mutex.RUnlock()
+	counts := make(CTMetrics, len(m.metrics))
+	for operator, logs := range m.metrics {
+		counts[operator] = maps.Clone(logs)
+	}
+	return Snapshot{Certificates: GetProcessedCerts(), Precertificates: GetProcessedPrecerts(), Counts: counts, Indexes: maps.Clone(m.index)}
 }

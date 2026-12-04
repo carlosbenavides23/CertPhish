@@ -236,3 +236,32 @@ func TestLoadCTIndex_PanicsWhenDirectoryMissing(t *testing.T) {
 
 	m.LoadCTIndex(path)
 }
+
+func TestCheckpointRoundTripAndSnapshot(t *testing.T) {
+	m := &LogMetrics{metrics: make(CTMetrics), index: make(CTCertIndex)}
+	m.Init("fixture", "https://ct.example/log")
+	m.Inc("fixture", "https://ct.example/log", 42)
+	s := m.Snapshot()
+	s.Counts["fixture"]["https://ct.example/log"] = 999
+	s.Indexes["https://ct.example/log"] = 999
+	if m.GetCTIndex("https://ct.example/log") != 42 || m.Get("fixture", "https://ct.example/log") != 1 {
+		t.Fatal("snapshot aliases state")
+	}
+	path := filepath.Join(t.TempDir(), "index.json")
+	if err := m.SaveCertIndexes(path); err != nil {
+		t.Fatal(err)
+	}
+	bytes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire map[string]uint64
+	if err := json.Unmarshal(bytes, &wire); err != nil || len(wire) != 1 || wire["https://ct.example/log"] != 42 {
+		t.Fatalf("checkpoint format changed: %s", bytes)
+	}
+	restored := &LogMetrics{metrics: make(CTMetrics), index: make(CTCertIndex)}
+	restored.LoadCTIndex(path)
+	if restored.GetCTIndex("https://ct.example/log") != 42 {
+		t.Fatal("checkpoint round trip failed")
+	}
+}

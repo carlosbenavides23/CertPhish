@@ -1,16 +1,7 @@
 package config
 
 type BufferSizes struct {
-	Websocket        int `mapstructure:"websocket"`
-	CTLog            int `mapstructure:"ctlog"`
-	BroadcastManager int `mapstructure:"broadcastmanager"`
-	Dispatcher       int `mapstructure:"dispatcher"`
+	CTLog int `mapstructure:"ctlog"`
 }
 
-func (b *BufferSizes) Valid() bool {
-	if b.Websocket <= 0 || b.CTLog <= 0 || b.BroadcastManager <= 0 || b.Dispatcher <= 0 {
-		return false
-	}
-
-	return true
-}
+func (b *BufferSizes) Valid() bool { return b.CTLog > 0 }

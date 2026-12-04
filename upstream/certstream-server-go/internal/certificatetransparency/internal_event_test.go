@@ -6,15 +6,13 @@ import (
 	"crypto/rand"
 	stdx509 "crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/json"
 	"github.com/google/certificate-transparency-go/asn1"
 	"math/big"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/d-Rickyy-b/certstream-server-go/event"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/broadcast"
+	"github.com/d-Rickyy-b/certstream-server-go/internal/metrics"
 	"github.com/d-Rickyy-b/certstream-server-go/internal/models"
 	ct "github.com/google/certificate-transparency-go"
 	ctx509 "github.com/google/certificate-transparency-go/x509"
@@ -78,14 +76,6 @@ func TestInternalEventProtocols(t *testing.T) {
 				} else if e.Identity == nil || e.Identity.SHA256 != entry.Data.LeafCert.SHA256 {
 					t.Fatal("missing identity")
 				}
-				wire, err := json.Marshal(entry)
-				if err != nil || strings.Contains(string(wire), "InternalEvent") {
-					t.Fatal("metadata leaked into JSON")
-				}
-				// The real pre-serialization handler delivers independently and still forwards legacy entries.
-				previous := broadcast.ClientHandler
-				broadcast.ClientHandler = &broadcast.Dispatcher{MessageQueue: make(chan models.Entry, 1)}
-				defer func() { broadcast.ClientHandler = previous }()
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
 				received := make(chan event.Event, 1)
@@ -101,9 +91,6 @@ func TestInternalEventProtocols(t *testing.T) {
 					}
 				case <-time.After(3 * time.Second):
 					t.Fatal("no structured event")
-				}
-				if len(broadcast.ClientHandler.MessageQueue) != 1 {
-					t.Fatal("legacy distribution lost")
 				}
 				cancel()
 				select {
@@ -137,5 +124,84 @@ func TestInternalEventPresentEmptyNames(t *testing.T) {
 	e := parsedEvent(cert, data, nil, false, 0)
 	if e.CommonName == nil || *e.CommonName != "" || e.DNSNames == nil || len(e.DNSNames) != 0 || e.Identity != nil {
 		t.Fatalf("present empty values lost: %+v", e)
+	}
+}
+
+func TestParsingChainErrorsPreserved(t *testing.T) {
+	der, tbs := certificateFixture(t, true)
+	for _, pre := range []bool{false, true} {
+		leaf := TileLeaf{X509Entry: der}
+		if pre {
+			leaf.EntryType = 1
+			leaf.PrecertEntry = tbs
+		}
+		raw := ConvertTileLeafToRawLogEntry(leaf, 2)
+		raw.Chain = []ct.ASN1Cert{{Data: []byte("invalid chain DER")}}
+		if _, err := ParseCertstreamEntry(raw, "op", "log", "https://ct.example", models.SourceIsRFC6962); err == nil {
+			t.Fatal("invalid chain accepted")
+		}
+		raw.Chain = []ct.ASN1Cert{{Data: der}}
+		if _, err := ParseCertstreamEntry(raw, "op", "log", "https://ct.example", models.SourceIsRFC6962); err != nil {
+			t.Fatalf("valid chain rejected: %v", err)
+		}
+	}
+}
+
+func TestHandoffProgressUnderSaturation(t *testing.T) {
+	der, _ := certificateFixture(t, true)
+	raw := ConvertTileLeafToRawLogEntry(TileLeaf{X509Entry: der}, 0)
+	entry, err := ParseCertstreamEntry(raw, "saturation-op", "log", "https://ct.example/saturation/", models.SourceIsTiled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	started := make(chan struct{})
+	d := event.NewDelivery(ctx, 1, func(ctx context.Context, _ event.Event) error { close(started); <-ctx.Done(); return ctx.Err() })
+	d.Submit(*entry.Data.InternalEvent)
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("consumer not started")
+	}
+	before := metrics.Metrics.Get("saturation-op", entry.Data.Source.NormalizedURL)
+	ch := make(chan models.Entry, 3)
+	for i := range 3 {
+		entry.Data.CertIndex = uint64(i)
+		ch <- entry
+	}
+	close(ch)
+	certHandlerWithDelivery(ch, d)
+	s := d.Stats()
+	if s.Accepted != 2 || s.Saturated != 2 {
+		t.Fatalf("unexpected counts: %+v", s)
+	}
+	if metrics.Metrics.Get("saturation-op", entry.Data.Source.NormalizedURL) != before+3 || metrics.Metrics.GetCTIndex(entry.Data.Source.NormalizedURL) != 2 {
+		t.Fatal("source progress lost on overflow")
+	}
+	if entry.Data.Source.NormalizedURL != "ct.example/saturation" {
+		t.Fatal("normalization changed")
+	}
+	cancel()
+	<-d.Done()
+	if d.Stats().Canceled != 2 {
+		t.Fatal("cancellation not accounted")
+	}
+}
+
+func TestWatcherRequiresActiveDelivery(t *testing.T) {
+	if _, err := NewWatcherWithDelivery(context.Background(), nil); err == nil {
+		t.Fatal("nil session accepted")
+	}
+	if _, err := NewWatcherWithDelivery(context.Background(), &event.Delivery{}); err == nil {
+		t.Fatal("zero session accepted")
+	}
+	if err := (&Watcher{}).Start(); err == nil {
+		t.Fatal("zero watcher accepted")
+	}
+	w := NewWatcher()
+	defer w.cancelFunc()
+	if err := w.Start(); err == nil {
+		t.Fatal("watcher ran without delivery")
 	}
 }

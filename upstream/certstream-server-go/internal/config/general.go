@@ -20,7 +20,7 @@ type General struct {
 	ExcludedLogs        []LogConfig `mapstructure:"excluded_logs"`
 	// BufferSizes contains the buffer sizes for the different components of the server. They usually don't need any adjustments.
 	BufferSizes BufferSizes `mapstructure:"buffer_sizes"`
-	// DropOldLogs indicates whether downloading CT-Logs should start at the latest index (true) or should from the beginning (false).
+	// DropOldLogs stops workers for logs absent or retired in the refreshed list.
 	DropOldLogs *bool `mapstructure:"drop_old_logs"`
 	Recovery    struct {
 		Enabled     bool   `mapstructure:"enabled"`
@@ -80,21 +80,8 @@ func (g *General) Valid() bool {
 		log.Fatalln("Default logs are disabled, but no additional logs are configured. Please add at least one log to the config or enable default logs.")
 	}
 
-	if g.BufferSizes.Websocket <= 0 {
-		g.BufferSizes.Websocket = 300
-	}
-
 	if g.BufferSizes.CTLog <= 0 {
 		g.BufferSizes.CTLog = 1000
-	}
-
-	// For backward compatibility, copy value from deprecated BroadcastManager field
-	if g.BufferSizes.BroadcastManager != 0 {
-		g.BufferSizes.Dispatcher = g.BufferSizes.BroadcastManager
-	}
-
-	if g.BufferSizes.Dispatcher <= 0 {
-		g.BufferSizes.Dispatcher = 10000
 	}
 
 	// If the cleanup flag is not set, default to true

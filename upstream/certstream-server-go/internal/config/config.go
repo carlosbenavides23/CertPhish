@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"regexp"
 	"strings"
 
@@ -16,21 +17,18 @@ var (
 	Version   = "1.10.1"
 
 	ErrInvalidConfig = errors.New("invalid configuration")
-	URLPathRegex     = regexp.MustCompile(`^(/[a-zA-Z0-9\-._]+)+$`)
 	URLRegex         = regexp.MustCompile(`^https?://[a-zA-Z0-9\-._]+(:[0-9]+)?(/[a-zA-Z0-9\-._]+)*/?$`)
 )
 
-type Config struct {
-	Webserver        Webserver
-	Prometheus       Prometheus
-	StreamProcessing []StreamProcessor `mapstructure:"stream_processing"`
-	General          General
-}
+type Config struct{ General General }
 
 // ReadConfig reads the configuration using Viper and returns a filled Config struct.
 // It also validates and stores the result in AppConfig.
 func ReadConfig(configPath string) (Config, error) {
-	v := initViper(configPath)
+	v, err := initViper(configPath)
+	if err != nil {
+		return Config{}, err
+	}
 	return loadConfigFromViper(v)
 }
 
@@ -43,34 +41,13 @@ func ValidateConfig(configPath string) error {
 // initViper sets up the viper instance with defaults, config file and environment variable support.
 // configPath is the path to the YAML config file (e.g. "config.yaml").
 // Environment variables are mapped with the prefix "CERTSTREAM" and "_" as key delimiter.
-// Example: CERTSTREAM_WEBSERVER_LISTEN_PORT overrides webserver.listen_port.
-func initViper(configPath string) *viper.Viper {
+// Example: CERTSTREAM_GENERAL_BUFFER_SIZES_CTLOG overrides general.buffer_sizes.ctlog.
+func initViper(configPath string) (*viper.Viper, error) {
 	v := viper.NewWithOptions(viper.KeyDelimiter("."))
 
-	// Defaults
-	v.SetDefault("webserver.listen_addr", "0.0.0.0")
-	v.SetDefault("webserver.listen_port", 8080)
-	v.SetDefault("webserver.full_url", "/full-stream")
-	v.SetDefault("webserver.lite_url", "/")
-	v.SetDefault("webserver.domains_only_url", "/domains-only")
-	v.SetDefault("webserver.real_ip", false)
-	v.SetDefault("webserver.trusted_proxies", []string{})
-	v.SetDefault("webserver.whitelist", []string{})
-	v.SetDefault("webserver.compression_enabled", false)
-
-	v.SetDefault("prometheus.enabled", false)
-	v.SetDefault("prometheus.listen_addr", "0.0.0.0")
-	v.SetDefault("prometheus.listen_port", 9090)
-	v.SetDefault("prometheus.metrics_url", "/metrics")
-	v.SetDefault("prometheus.expose_system_metrics", false)
-	v.SetDefault("prometheus.real_ip", false)
-	v.SetDefault("prometheus.trusted_proxies", []string{})
-	v.SetDefault("prometheus.whitelist", []string{})
-
+	// Acquisition defaults are unchanged; removed distribution keys have no defaults.
 	v.SetDefault("general.disable_default_logs", false)
-	v.SetDefault("general.buffer_sizes.websocket", 300)
 	v.SetDefault("general.buffer_sizes.ctlog", 1000)
-	v.SetDefault("general.buffer_sizes.broadcastmanager", 10000)
 	v.SetDefault("general.drop_old_logs", true)
 	v.SetDefault("general.recovery.enabled", false)
 	v.SetDefault("general.recovery.ct_index_file", "./ct_index.json")
@@ -80,7 +57,6 @@ func initViper(configPath string) *viper.Viper {
 	} else {
 		v.SetConfigName("config")
 		v.AddConfigPath(".")
-		v.AddConfigPath("/app/config")
 	}
 
 	v.SetConfigType("yaml")
@@ -90,21 +66,24 @@ func initViper(configPath string) *viper.Viper {
 		if errors.As(err, &notFound) {
 			log.Println("No config file found, using defaults and environment variables only")
 		} else {
-			log.Fatalf("Error reading config file: %v", err)
+			return nil, fmt.Errorf("reading configuration: %w", err)
 		}
 	} else {
 		log.Printf("Using config file: %s\n", v.ConfigFileUsed())
 	}
 
 	// Environment variables
-	// Prefix: CERTSTREAM  (e.g. CERTSTREAM_WEBSERVER_LISTEN_PORT)
+	// Prefix: CERTSTREAM (e.g. CERTSTREAM_GENERAL_BUFFER_SIZES_CTLOG)
 	// Viper uses "." as key delimiter internally; environment variables use "_".
 	// We replace "." with "_" when looking up env vars automatically.
 	v.SetEnvPrefix("CERTSTREAM")
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	v.AutomaticEnv()
 
-	return v
+	if err := rejectObsolete(v); err != nil {
+		return nil, err
+	}
+	return v, nil
 }
 
 // loadConfigFromViper unmarshals a viper instance into a Config struct, validates it
@@ -127,26 +106,29 @@ func loadConfigFromViper(v *viper.Viper) (Config, error) {
 
 // validateConfig validates the config values and sets defaults for missing values.
 func validateConfig(config *Config) bool {
-	// Still matches invalid IP addresses but good enough for detecting completely wrong formats
+	return config.General.Valid()
+}
 
-	// Check webserver config
-	if !config.Webserver.Valid() {
-		return false
-	}
+var obsoleteKeys = []string{"webserver", "prometheus", "stream_processing", "general.buffer_sizes.websocket", "general.buffer_sizes.broadcastmanager", "general.buffer_sizes.dispatcher"}
 
-	if !config.Prometheus.Valid() {
-		return false
-	}
-
-	for _, processor := range config.StreamProcessing {
-		if !processor.Valid() {
-			return false
+// Reject only known retired options; unrelated unknown keys retain Viper's behavior.
+func rejectObsolete(v *viper.Viper) error {
+	for _, key := range obsoleteKeys {
+		prefix := "CERTSTREAM_" + strings.ToUpper(strings.ReplaceAll(key, ".", "_"))
+		for _, variable := range os.Environ() {
+			name, _, _ := strings.Cut(variable, "=")
+			if name == prefix || strings.HasPrefix(name, prefix+"_") {
+				return fmt.Errorf("obsolete environment option %q: external distribution and inbound services were removed", name)
+			}
+		}
+		for _, configured := range v.AllKeys() {
+			if configured == key || strings.HasPrefix(configured, key+".") {
+				return fmt.Errorf("obsolete option %q: external distribution and inbound services were removed", configured)
+			}
+		}
+		if v.InConfig(key) || v.IsSet(key) {
+			return fmt.Errorf("obsolete option %q: external distribution and inbound services were removed", key)
 		}
 	}
-
-	if !config.General.Valid() {
-		return false
-	}
-
-	return true
+	return nil
 }

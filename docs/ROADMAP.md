@@ -1,6 +1,6 @@
 # Development roadmap
 
-Current status: Stage 1 (Upstream baseline and research) is complete for its research and adaptation-planning objectives. Source review, bounded runtime observation, bottleneck comparison, and the proposed integration boundary are documented. The baseline is not a reliability qualification: bursty-load delivery, checkpoint recovery, graceful drain, full CT coverage, and long-duration stability remain open. Stage 2 has completed Task 2.1 source integration and its build/smoke validations; Task 2.2 internal event delivery is implemented and selectively validated; Task 2.3 has not started. The following stages are a proposed work sequence, not dates or delivery promises.
+Current status: Stage 1 (Upstream baseline and research) is complete for its research and adaptation-planning objectives. Source review, bounded runtime observation, bottleneck comparison, and the proposed integration boundary are documented. The baseline is not a reliability qualification: bursty-load delivery, checkpoint recovery, graceful drain, full CT coverage, and long-duration stability remain open. Stage 2 has completed Task 2.1 source integration and its build/smoke validations; Task 2.2 internal event delivery is implemented and selectively validated; Tasks 2.3.1 dependency analysis and 2.3.2 headless component removal are complete; Task 2.4 has not started. The following stages are a proposed work sequence, not dates or delivery promises.
 
 ## Stages
 
@@ -31,7 +31,7 @@ Stage 1 remains closed; Stage 2 progress is tracked below.
 
 ## Task 2.1 — Upstream source integration
 
-Status: complete. The unchanged v1.10.1 tree is incorporated at `upstream/certstream-server-go/`; provenance and validation are recorded in [Architecture](ARCHITECTURE.md#integrated-upstream-source).
+Status: complete. Task 2.1 incorporated the unchanged v1.10.1 tree (subsequently adapted in Tasks 2.2–2.3.2) at `upstream/certstream-server-go/`; provenance and validation are recorded in [Architecture](ARCHITECTURE.md#integrated-upstream-source).
 
 - [x] Verify the available Go toolchain: `go1.27.4-X:nodwarf5 linux/amd64`, compatible with upstream's Go 1.25.0 minimum; no installation performed.
 - [x] Incorporate all 59 files from commit `6ae7d175ed0d4c95e58258fc7c735160dc35e7c2`, preserving original source, components, MIT license/copyright, module path, `go.mod` and `go.sum`.
@@ -42,14 +42,25 @@ No required Task 2.1 validation remains pending. The Stage 1 reliability qualifi
 
 ## Task 2.2 — Internal event delivery
 
-Status: complete for the approved initial policy. Structured delivery is opt-in through the Go API; the original command remains unchanged. See [Architecture](ARCHITECTURE.md#internal-structured-delivery--task-22) for the contract and guarantees.
+Status: complete for the approved initial policy. Task 2.2 introduced opt-in delivery through the Go API; Task 2.3.2 subsequently made it mandatory in the headless runner. See [Architecture](ARCHITECTURE.md#internal-structured-delivery--task-22) for the contract and guarantees.
 
 - [x] Define a collector-independent standard-library event model and preserve metadata from the already parsed certificate without duplicate parsing.
 - [x] Integrate before JSON serialization with independent data ownership and a bounded queue (initial capacity: 1,000 waiting events).
 - [x] Expose exact aggregate saturation counts, separate cancellation/consumer-error accounting, and explicit session completion/error reporting; no automatic retries.
 - [x] Validate structured/legacy delivery, relevant fields and absence, traditional/Static CT certificates and precertificates, ownership, concurrent saturation, cancellation and consumer errors with selective offline tests.
 
-Delivery completeness, durable acknowledgement, checkpoint recovery and graceful queue draining remain unimplemented/unqualified. The initial capacity is not performance-calibrated. No detection or persistence consumer is implemented. Task 2.3 has not started.
+Delivery completeness, durable acknowledgement, checkpoint recovery and graceful queue draining remain unimplemented/unqualified. The initial capacity is not performance-calibrated. No detection or persistence consumer is implemented. Tasks 2.3.1 dependency analysis and 2.3.2 headless component removal are complete; Task 2.4 has not started.
+
+## Task 2.3 — Component removal
+
+- [x] Task 2.3.1: analyze current dependencies/responsibilities and propose removal units in ignored internal research.
+- [x] Task 2.3.2: remove external distribution, inbound servers, exporter, wire JSON helpers and obsolete utility/deployment assets after detaching callers.
+- [x] Compose a single-use headless development runner with a required internal consumer/session, copied state snapshots, aggregate stderr reporting and explicit terminal errors.
+- [x] Preserve acquisition/parser behavior, fixed acquisition/delivery bounds, per-log indexes, synchronization, counters, restart state and existing checkpoint format/current-position initialization.
+- [x] Retain Cobra/Viper; reject known retired YAML/environment settings; update configuration sample and operation instructions.
+- [x] Reconcile dependencies without changing retained versions or Go minimum; compile the remaining command and perform selective offline/race validation of affected boundaries.
+
+No performance improvement is claimed. Full shutdown/drain coordination, checkpoint semantics/durability, corrupt-file recovery and unknown-log recovery policy remain Task 2.4 work and have not started. The runner's consumer is only a development sink, not detection or persistence. Full log coverage and long-duration stability remain unqualified.
 
 ## Finalized decisions
 

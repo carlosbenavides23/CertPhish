@@ -1,93 +1,11 @@
 package models
 
-import (
-	"bytes"
-	"encoding/json"
-	"log"
+import "github.com/d-Rickyy-b/certstream-server-go/event"
 
-	"github.com/d-Rickyy-b/certstream-server-go/event"
-)
-
+// Entry is the acquisition/parser envelope, not an external wire message.
 type Entry struct {
-	Data           Data   `json:"data"`
-	MessageType    string `json:"message_type"`
-	cachedJSON     []byte
-	cachedJSONLite []byte
-}
-
-// Clone returns a new copy of the Entry.
-func (e *Entry) Clone() Entry {
-	return Entry{
-		Data:           e.Data,
-		MessageType:    e.MessageType,
-		cachedJSON:     e.cachedJSON,
-		cachedJSONLite: e.cachedJSONLite,
-	}
-}
-
-// JSON returns the JSON encoded Entry as byte slice and caches it for later access.
-func (e *Entry) JSON() []byte {
-	if len(e.cachedJSON) > 0 {
-		return e.cachedJSON
-	}
-
-	e.cachedJSON = e.entryToJSONBytes()
-
-	return e.cachedJSON
-}
-
-// JSONNoCache returns the JSON encoded Entry as byte slice without caching it.
-func (e *Entry) JSONNoCache() []byte {
-	return e.entryToJSONBytes()
-}
-
-// JSONLite does the same as JSON() but removes the chain and cert's DER representation.
-func (e *Entry) JSONLite() []byte {
-	if len(e.cachedJSONLite) > 0 {
-		return e.cachedJSONLite
-	}
-
-	e.cachedJSONLite = e.JSONLiteNoCache()
-
-	return e.cachedJSONLite
-}
-
-// JSONLiteNoCache does the same as JSONNoCache() but removes the chain and cert's DER representation.
-func (e *Entry) JSONLiteNoCache() []byte {
-	newEntry := e.Clone()
-	newEntry.Data.Chain = nil
-	newEntry.Data.LeafCert.AsDER = ""
-
-	return newEntry.entryToJSONBytes()
-}
-
-// JSONDomains returns the JSON encoded domains (DomainsEntry) as byte slice.
-func (e *Entry) JSONDomains() []byte {
-	domainsEntry := DomainsEntry{
-		Data:        e.Data.LeafCert.AllDomains,
-		MessageType: "dns_entries",
-	}
-
-	domainsEntryBytes, err := json.Marshal(domainsEntry)
-	if err != nil {
-		log.Println(err)
-	}
-
-	return domainsEntryBytes
-}
-
-// entryToJSONBytes encodes an Entry to a JSON byte slice.
-func (e *Entry) entryToJSONBytes() []byte {
-	buf := bytes.Buffer{}
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-
-	err := enc.Encode(e)
-	if err != nil {
-		log.Println(err)
-	}
-
-	return buf.Bytes()
+	Data        Data
+	MessageType string
 }
 
 type Data struct {
@@ -153,9 +71,4 @@ type Extensions struct {
 	SubjectAltName                *string `json:"subjectAltName,omitempty"`
 	SubjectKeyIdentifier          *string `json:"subjectKeyIdentifier,omitempty"`
 	CTLPoisonByte                 bool    `json:"ctlPoisonByte,omitempty"`
-}
-
-type DomainsEntry struct {
-	Data        []string `json:"data"`
-	MessageType string   `json:"message_type"`
 }
