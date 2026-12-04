@@ -1,6 +1,6 @@
 # Development roadmap
 
-Current status: Stage 1 (Upstream baseline and research) is complete for its research and adaptation-planning objectives. Source review, bounded runtime observation, bottleneck comparison, and the proposed integration boundary are documented. The baseline is not a reliability qualification: bursty-load delivery, checkpoint recovery, graceful drain, full CT coverage, and long-duration stability remain open. Stage 2 implementation has not started. The following stages are a proposed work sequence, not dates or delivery promises.
+Current status: Stage 1 (Upstream baseline and research) is complete for its research and adaptation-planning objectives. Source review, bounded runtime observation, bottleneck comparison, and the proposed integration boundary are documented. The baseline is not a reliability qualification: bursty-load delivery, checkpoint recovery, graceful drain, full CT coverage, and long-duration stability remain open. Stage 2 has completed Task 2.1 source integration and its build/smoke validations; Task 2.2 has not started. The following stages are a proposed work sequence, not dates or delivery promises.
 
 ## Stages
 
@@ -27,7 +27,18 @@ The Stage 1 research and adaptation-planning objectives are complete. These inve
 - Graceful shutdown and queue draining.
 - Full CT log coverage and long-duration stability.
 
-Stage 2 remains separate and has not started.
+Stage 1 remains closed; Stage 2 progress is tracked below.
+
+## Task 2.1 — Upstream source integration
+
+Status: complete. The unchanged v1.10.1 tree is incorporated at `upstream/certstream-server-go/`; provenance and validation are recorded in [Architecture](ARCHITECTURE.md#integrated-upstream-source).
+
+- [x] Verify the available Go toolchain: `go1.27.4-X:nodwarf5 linux/amd64`, compatible with upstream's Go 1.25.0 minimum; no installation performed.
+- [x] Incorporate all 59 files from commit `6ae7d175ed0d4c95e58258fc7c735160dc35e7c2`, preserving original source, components, MIT license/copyright, module path, `go.mod` and `go.sum`.
+- [x] Compare the incorporated files byte-for-byte against the pinned Git objects and compile the original server with `-mod=readonly`, keeping artifacts/caches in `/tmp`.
+- [x] Run briefly as UID 1000 using the unchanged experimental localhost configuration, obtain HTTP 200 metrics and three domains-only events, then close the consumer and reap the server after SIGTERM (exit 0, no forced kill).
+
+No required Task 2.1 validation remains pending. The Stage 1 reliability qualifications remain open; the brief smoke check does not resolve them or the previous shutdown observation. No internal consumer or source adaptation is implemented, and Task 2.2 has not started. No commits or pushes were made for this task.
 
 ## Finalized decisions
 

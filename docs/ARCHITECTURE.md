@@ -43,9 +43,29 @@ The diagram represents the logical flow; experimental replay must use a destinat
 
 These are modules within one application, not separate services or a requirement to create one package per row. Favor small, useful interfaces and avoid premature abstractions.
 
+## Integrated upstream source
+
+Task 2.1 incorporates the complete original tree from [certstream-server-go](https://github.com/d-Rickyy-b/certstream-server-go), version `v1.10.1`, commit `6ae7d175ed0d4c95e58258fc7c735160dc35e7c2`, into `upstream/certstream-server-go/`. It was exported from that Git revision without a nested repository or submodule. All 59 tracked files were compared byte-for-byte with Git objects from the pinned revision, including `go.mod`, `go.sum`, the MIT `LICENSE`, copyright notices and original README attribution. No upstream files or components were removed or modified.
+
+This subtree retains the upstream Go module path `github.com/d-Rickyy-b/certstream-server-go` and its internal package layout, command entry points, configuration samples, tests, documentation, packaging and automation files. Keeping it as the original module avoids import rewrites at this stage; it does not introduce another service or a vendoring system. Build from the subtree directory. Nested `.github` files are retained as source provenance, not installed as root CertPhish workflows. There is no root Go module or implemented CertPhish consumer yet. The `ctph` name remains the planned final executable; the imported command is still the original server.
+
+### Task 2.1 validation
+
+The local toolchain reported `go version go1.27.4-X:nodwarf5 linux/amd64`, satisfying upstream's `go 1.25.0` requirement. From `upstream/certstream-server-go/`, the following build succeeded with the original dependency files unchanged:
+
+```sh
+GOTOOLCHAIN=local GOCACHE=/tmp/certphish-task21/build-cache GOMODCACHE=/tmp/certphish-task21/module-cache go build -mod=readonly -o /tmp/certphish-task21/certstream ./cmd/certstream-server-go
+```
+
+The initial network-restricted build could not download dependencies; the successful retry ran outside that sandbox as the same user, with dependencies and build artifacts confined to `/tmp`. The resulting binary reports `certstream-server-go v1.10.1`; its Go build information identifies the original module and pinned dependencies. No toolchain installation, dependency update, `go mod tidy`, or test-suite run was needed.
+
+A brief smoke run used the existing `/tmp/certphish-runtime-baseline/config.yaml` unchanged (SHA-256 `3cb9a107b88fd67271f32b2758c8e093a0e426f365e1b510d0dbc9b1385d145a`): HTTP/WebSocket/metrics bound to `127.0.0.1:18080`, no brokers, recovery disabled, original buffers. Under UID 1000, `/metrics` returned HTTP 200 and a lightweight `/domains-only` consumer received three `dns_entries` messages with list payloads. The approximately two-second run then closed the consumer, sent SIGTERM, and reaped the server with exit code 0, without forced termination; the server PID was absent afterward. Temporary logs and binaries remain outside the repository. No certificate capture was saved.
+
+This is source/build/smoke validation only. It does not repeat the baseline benchmarks or establish full protocol coverage, reliable burst delivery, checkpoint recovery or queue draining. The earlier nonzero shutdown observation remains unresolved; this single zero exit does not demonstrate a fix. Task 2.2 and the proposed structured in-memory handoff have not started.
+
 ## Upstream source baseline
 
-Status: source review completed on December 3, 2026. These are verified source findings and integration proposals, not implemented CertPhish behavior or measured runtime results. Upstream was inspected in a temporary checkout outside this repository; no upstream code or dependencies were incorporated, and no collector, build, test, or CT capture was run.
+Historical source-review status (December 3, 2026): the review below used a temporary upstream checkout before incorporation. Runtime observations and the subsequent Task 2.1 source/build validation are recorded separately above and below. Proposed adapter and detector behavior remains unimplemented.
 
 ### Recommended revision and license
 
@@ -75,7 +95,7 @@ The [MIT license][license] permits reuse and modification, provided the copyrigh
 
 **Proposal, not an approved new public contract:** after the unmodified runtime baseline, keep the watcher, protocol workers, parser and recovery machinery in an isolated adapted upstream subtree. Make the smallest handoff change at `certHandler`, after `models.Entry` parsing and before dispatcher JSON serialization, to feed a bounded in-memory adapter. Keep upstream types inside that boundary and translate into a small CertPhish-owned event model before the future detector. Preserve source URL/type, index, timestamps and certificate/precertificate context. This isolates replacement of the collector without requiring plugins, brokers or an inbound server.
 
-`NewWatcherWithChannel` alone is not a complete injection API: `Start` still launches `certHandler`, so an additional receiver would compete for events rather than subscribe to them. Also, relevant packages are under Go `internal/`; they cannot simply be imported from an unrelated CertPhish module. An isolated source adaptation is simpler than fighting that restriction or maintaining a second JSON path. No subtree layout, interface signature or source copy is introduced by this review. Sources: [watcher constructors/start][watcher], [handler][handoff], [module path][dependencies].
+`NewWatcherWithChannel` alone is not a complete injection API: `Start` still launches `certHandler`, so an additional receiver would compete for events rather than subscribe to them. Also, relevant packages are under Go `internal/`; they cannot simply be imported from an unrelated CertPhish module. An isolated source adaptation is simpler than fighting that restriction or maintaining a second JSON path. The source review did not introduce an interface signature or source copy; Task 2.1 subsequently incorporated the unchanged subtree described above. Sources: [watcher constructors/start][watcher], [handler][handoff], [module path][dependencies].
 
 ### Component and dependency disposition
 
@@ -105,7 +125,7 @@ Verified source limitations requiring later validation, rather than speculative 
 - **Failure recovery:** initial discovery with zero workers can let `Start` finish before an hourly retry; initial per-log STH/checkpoint/DNS failures do not get the general five-second restart. Confirm the required recovery behavior before changing it: [watcher][watcher], [workers][workers].
 - **Static CT fidelity and trust:** conversion omits chain data and builds precertificates differently from traditional raw entries; verify precertificate parsing, hashes/DER and field parity on bounded fixtures. Checkpoint parsing extracts origin/size/hash without verifying its signature or Merkle consistency; do not characterize this as authenticated CT verification: [tile conversion][tileconversion], [checkpoint parsing][checkpoint], [parser][parser].
 - **Resources and performance:** queue capacities do not guarantee bounded total bytes; response reads and total log count also matter. Throughput, lag (including deliberate partial-tile delay), memory, network traffic and proposed JSON savings remain unmeasured. No tuning is justified yet.
-- **Integration maintenance:** choose the source-subtree layout and final handoff/lifecycle contract during adaptation approval. Record the pin, preserve license/attribution and keep a minimal upstream diff. Go/toolchain compatibility, removable transitive dependencies and redistribution notices remain pending.
+- **Integration maintenance:** retain the Task 2.1 source-subtree layout for the initial integration; choose the final handoff/lifecycle contract during subsequent adaptation approval. Record the pin, preserve license/attribution and keep a minimal upstream diff. Go/toolchain compatibility, removable transitive dependencies and redistribution notices remain pending.
 
 ### Initial runtime observation
 

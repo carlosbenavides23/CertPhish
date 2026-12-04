@@ -2,9 +2,20 @@
 
 A local system for early discovery of potential phishing domains using Certificate Transparency (CT).
 
-CertPhish will reuse the collector from [certstream-server-go](https://github.com/d-Rickyy-b/certstream-server-go) and add hybrid detection, prioritization, and selective storage. Its command-line interface will be named `ctph`.
+CertPhish includes the original collector from [certstream-server-go](https://github.com/d-Rickyy-b/certstream-server-go) and will add hybrid detection, prioritization, and selective storage. Its command-line interface will be named `ctph`.
 
-**Status:** initial design approved; implementation pending. Commands described in the documentation are proposals, not available functionality.
+**Status:** upstream source integration (Task 2.1) is complete. The original server builds and passed a brief localhost smoke check. The internal consumer, detector, storage, and `ctph` CLI are not implemented.
+
+## Upstream source
+
+The unchanged v1.10.1 source is in `upstream/certstream-server-go/`, pinned to commit `6ae7d175ed0d4c95e58258fc7c735160dc35e7c2`. Provenance, validation and integration boundaries are recorded in [Architecture](docs/ARCHITECTURE.md#integrated-upstream-source).
+
+Build the original server with Go 1.25.0 or newer:
+
+```sh
+cd upstream/certstream-server-go
+go build -mod=readonly -o /tmp/certstream-server-go ./cmd/certstream-server-go
+```
 
 ## Documentation
 
@@ -19,4 +30,4 @@ CertPhish will reuse the collector from [certstream-server-go](https://github.co
 
 ## License
 
-Planned license: MIT. Applicable copyright notices and licenses for reused code will be preserved. Incorporation of upstream code and its exact license will be verified during implementation.
+Planned CertPhish license: MIT. The incorporated upstream code retains its original [MIT license and copyright notice](upstream/certstream-server-go/LICENSE), Copyright (c) 2022 d-Rickyy-b.
