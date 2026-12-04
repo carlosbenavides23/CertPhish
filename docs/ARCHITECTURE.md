@@ -107,7 +107,17 @@ Verified source limitations requiring later validation, rather than speculative 
 - **Resources and performance:** queue capacities do not guarantee bounded total bytes; response reads and total log count also matter. Throughput, lag (including deliberate partial-tile delay), memory, network traffic and proposed JSON savings remain unmeasured. No tuning is justified yet.
 - **Integration maintenance:** choose the source-subtree layout and final handoff/lifecycle contract during adaptation approval. Record the pin, preserve license/attribution and keep a minimal upstream diff. Go/toolchain compatibility, removable transitive dependencies and redistribution notices remain pending.
 
-The next baseline task remains a separately authorized, bounded run of unmodified upstream. This review neither starts that task nor advances to collector adaptation.
+### Initial runtime observation
+
+Task 1.2 ran the original v1.10.1 release binary for a 65-second startup and a 601-second measurement window. Collection and event delivery continued, but the single full-stream consumer experienced substantial buffer drops and some CT logs failed or restarted. This is an initial operational reference, not a qualified lossless or fully healthy baseline; it does not justify tuning or a collector rewrite.
+
+Observed field availability differed by protocol: tiled events lacked chains, and tiled precertificates lacked DER, while traditional events in the received subset included both. Presence does not prove semantic/hash parity. SIGTERM stopped the process but returned code 1 with `http: Server closed`, consistent with the unconditional `log.Fatal` on server errors in the pinned web server. Future adaptation must explicitly handle optional fields, consumer acceptance/backpressure and shutdown/drain semantics. Recovery and long-duration reliability remain unvalidated. Detailed configuration, aggregate evidence and reproduction steps are kept in the ignored internal experiment report. No collector adaptation has started.
+
+### Bottleneck identification
+
+Task 1.3 isolated the observed WebSocket bottleneck: a raw full-stream Python consumer saturated one core and triggered client-buffer drops even without JSON decoding or statistics, whereas domains-only kept pace with no measured drops in its short window. A selective profile identified pure-Python UTF-8 validation in the installed `websocket-client` receive path as the dominant profiled hotspot. Large payloads and byte-wise validation are the probable main contributors in this environment; exact unprofiled costs and behavior with other clients remain unmeasured. This does not establish a CT acquisition bottleneck or an adaptation speedup.
+
+Sequential live windows had different CT activity and payload sizes, so their event rates are not controlled speed comparisons. Preserve the distinction between acquisition, serialization, delivery and consumer work when evaluating adaptation. The dispatcher generates all JSON variants even without clients (verified source behavior); its individual CPU cost was not profiled. Detailed normalized results and the diagnostic profile are retained in the ignored internal experiment report. No buffers, upstream source or validation settings were changed.
 
 ## Processing and performance
 

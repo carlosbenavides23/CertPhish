@@ -1,10 +1,10 @@
 # Development roadmap
 
-Current status: scope defined; the first upstream-baseline task (source, configuration, interface and license review) is complete. No implementation, collector execution, CT captures, builds, or tests have been performed. The following stages are a proposed work sequence, not dates or delivery promises.
+Current status: Stage 1 (Upstream baseline and research) is complete for its research and adaptation-planning objectives. Source review, bounded runtime observation, bottleneck comparison, and the proposed integration boundary are documented. The baseline is not a reliability qualification: bursty-load delivery, checkpoint recovery, graceful drain, full CT coverage, and long-duration stability remain open. Stage 2 implementation has not started. The following stages are a proposed work sequence, not dates or delivery promises.
 
 ## Stages
 
-1. **Upstream baseline.** Pin version/commit, review code, configuration, processing interfaces, and licenses. Run the original locally and measure the stream. Identify essential and optional components.
+1. **Upstream baseline — complete (research and adaptation planning).** Pin version/commit, review code, configuration, processing interfaces and licenses; run the original collector; identify essential and optional components; and document an evidence-based integration proposal. Reliability qualifications listed below remain pending.
 2. **Adapted collector.** Integrate an internal event consumer with a custom model; selectively disable and remove unnecessary components. Retain traditional and Static CT support, retries, and index management. Verify that no relevant regressions occur relative to the baseline.
 3. **Detection core.** Normalize, deduplicate, implement initial hybrid rules, and assign explainable priorities. Separate inexpensive filtering from enrichment. Use validated configuration; calibrate values with samples.
 4. **Persistence and CLI.** SQLite, states, evidence, 30-day retention, manual control, structured queries and exports. Handle shutdown and checkpoints; verify low priority is not persisted in normal operation.
@@ -15,12 +15,19 @@ Stages may overlap if simpler; they do not require ceremonies, microservices, or
 
 ## Upstream baseline progress
 
-- [x] Source review: recommend stable `v1.10.1`, commit `6ae7d175ed0d4c95e58258fc7c735160dc35e7c2`; verify MIT license, classic/Static CT flow, concurrency, buffers, indices, recovery, retry boundaries and dependency roles. Findings and pinned source references are consolidated in [Architecture](ARCHITECTURE.md#upstream-source-baseline).
-- [x] Evaluate the integration seam: `CertProcessor` receives serialized JSON, not structured certificates. Recommend a later bounded adapter at the structured `certHandler` handoff; keep upstream types inside the collector boundary. This is a proposal, not an implemented or finalized interface.
-- [ ] Run unmodified upstream locally under separately authorized bounded conditions; measure stream behavior and resource use. Runtime reliability, protocol field parity, recovery and shutdown remain unverified.
-- [ ] Use those measurements to qualify the baseline and decide adaptation details. No collector adaptation or component removal has started.
+- [x] Source review: recommend stable `v1.10.1`, commit `6ae7d175ed0d4c95e58258fc7c735160dc35e7c2`; review MIT licensing, traditional and Static CT, concurrency, buffers, indexes, recovery, retries and dependencies. Findings and pinned source references are in [Architecture](ARCHITECTURE.md#upstream-source-baseline).
+- [x] Integration seam review: `CertProcessor` receives serialized JSON. Record the proposed structured handoff at `certHandler`; this is adaptation planning, not an implemented contract.
+- [x] Original runtime baseline: separate startup from a 601-second observation, use localhost-only services, measure aggregate processing and one consumer, and stop all processes. Results and limits are in the ignored internal report.
+- [x] Bottleneck investigation: compare no consumer, domains-only, raw full-stream, JSON decoding and the Task 1.2 consumer in isolated 60-second windows; profile the raw full-stream receive path. The tested Python client's UTF-8 validator dominated its profiled time. This finding does not establish expected improvement from adapting CertPhish.
 
-The source review completes only the first task of stage 1, not the whole stage. The recommended pin is recorded for reproducibility; no upstream code or permanent dependencies have been incorporated.
+The Stage 1 research and adaptation-planning objectives are complete. These investigations do not qualify upstream for reliable production delivery. The following properties remain explicitly pending evidence and design/implementation work:
+
+- Reliable event delivery under bursty load.
+- Checkpoint persistence and recovery.
+- Graceful shutdown and queue draining.
+- Full CT log coverage and long-duration stability.
+
+Stage 2 remains separate and has not started.
 
 ## Finalized decisions
 
@@ -28,7 +35,8 @@ CertPhish name, `ctph` CLI, Go, CertStream Go adaptation, modular architecture, 
 
 ## Decisions pending implementation or measurement
 
-- Runtime qualification of the recommended upstream pin; final integration/lifecycle interface, source layout, dependencies actually removable after decoupling, third-party notices, and upstream maintenance.
+- Reliable event delivery under bursty load; checkpoint persistence and recovery; graceful shutdown and queue draining; full CT log coverage and long-duration stability. These are unverified and pending.
+- Final integration/lifecycle interface, source layout, dependencies actually removable after decoupling, third-party notices, and upstream maintenance.
 - Physical SQLite schema, driver, indices and migrations; final paths.
 - Specific algorithms, verified brand catalog, normalization, weights and thresholds, profiles, and enrichment sources.
 - Cache, batch and queue sizes; concurrency, network limits, overload behavior, and measurable objectives.
