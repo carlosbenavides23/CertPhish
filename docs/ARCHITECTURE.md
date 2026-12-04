@@ -45,9 +45,9 @@ These are modules within one application, not separate services or a requirement
 
 ## Integrated upstream source
 
-Task 2.1 incorporates the complete original tree from [certstream-server-go](https://github.com/d-Rickyy-b/certstream-server-go), version `v1.10.1`, commit `6ae7d175ed0d4c95e58258fc7c735160dc35e7c2`, into `upstream/certstream-server-go/`. It was exported from that Git revision without a nested repository or submodule. All 59 tracked files were compared byte-for-byte with Git objects from the pinned revision, including `go.mod`, `go.sum`, the MIT `LICENSE`, copyright notices and original README attribution. No upstream files or components were removed or modified.
+Task 2.1 incorporates the complete original tree from [certstream-server-go](https://github.com/d-Rickyy-b/certstream-server-go), version `v1.10.1`, commit `6ae7d175ed0d4c95e58258fc7c735160dc35e7c2`, into `upstream/certstream-server-go/`. It was exported from that Git revision without a nested repository or submodule. All 59 tracked files were compared byte-for-byte with Git objects from the pinned revision, including `go.mod`, `go.sum`, the MIT `LICENSE`, copyright notices and original README attribution. At Task 2.1 completion, no upstream files or components had been removed or modified; the Task 2.2 changes below are the first adaptation.
 
-This subtree retains the upstream Go module path `github.com/d-Rickyy-b/certstream-server-go` and its internal package layout, command entry points, configuration samples, tests, documentation, packaging and automation files. Keeping it as the original module avoids import rewrites at this stage; it does not introduce another service or a vendoring system. Build from the subtree directory. Nested `.github` files are retained as source provenance, not installed as root CertPhish workflows. There is no root Go module or implemented CertPhish consumer yet. The `ctph` name remains the planned final executable; the imported command is still the original server.
+This subtree retains the upstream Go module path `github.com/d-Rickyy-b/certstream-server-go` and its internal package layout, command entry points, configuration samples, tests, documentation, packaging and automation files. Keeping it as the original module avoids import rewrites at this stage; it does not introduce another service or a vendoring system. Build from the subtree directory. Nested `.github` files are retained as source provenance, not installed as root CertPhish workflows. There is no root Go module or implemented detection consumer yet. The `ctph` name remains the planned final executable; the imported command is still the original server.
 
 ### Task 2.1 validation
 
@@ -61,7 +61,42 @@ The initial network-restricted build could not download dependencies; the succes
 
 A brief smoke run used the existing `/tmp/certphish-runtime-baseline/config.yaml` unchanged (SHA-256 `3cb9a107b88fd67271f32b2758c8e093a0e426f365e1b510d0dbc9b1385d145a`): HTTP/WebSocket/metrics bound to `127.0.0.1:18080`, no brokers, recovery disabled, original buffers. Under UID 1000, `/metrics` returned HTTP 200 and a lightweight `/domains-only` consumer received three `dns_entries` messages with list payloads. The approximately two-second run then closed the consumer, sent SIGTERM, and reaped the server with exit code 0, without forced termination; the server PID was absent afterward. Temporary logs and binaries remain outside the repository. No certificate capture was saved.
 
-This is source/build/smoke validation only. It does not repeat the baseline benchmarks or establish full protocol coverage, reliable burst delivery, checkpoint recovery or queue draining. The earlier nonzero shutdown observation remains unresolved; this single zero exit does not demonstrate a fix. Task 2.2 and the proposed structured in-memory handoff have not started.
+This is source/build/smoke validation only. It does not repeat the baseline benchmarks or establish full protocol coverage, reliable burst delivery, checkpoint recovery or queue draining. The earlier nonzero shutdown observation remains unresolved; this single zero exit does not demonstrate a fix. This historical validation preceded the Task 2.2 structured handoff described below.
+
+## Internal structured delivery — Task 2.2
+
+Status: implemented as an opt-in Go integration, not enabled by the original server command. The collector-independent contract and bounded delivery session live in `upstream/certstream-server-go/event/` and import only the standard library. `NewWatcherWithDelivery` accepts a caller-owned session. The existing watcher constructors retain their original distribution behavior. No detector, storage, new CLI, protocol change, or dependency change is included.
+
+### Event contract
+
+The parser retains metadata from the certificate it already parsed in `models.Data.InternalEvent` (`json:"-"`). It performs no second certificate parse or hash calculation. `certHandlerWithDelivery` offers that event to the internal session before forwarding the original entry to the existing JSON dispatcher. WebSocket, Kafka, NSQ and JSON generation remain available; this task does not remove their overhead. The handler now terminates on input-channel closure instead of repeatedly processing zero values. Collection, retry, checkpoint and worker callback behavior is otherwise unchanged.
+
+| Field | Meaning and absence semantics |
+|---|---|
+| `Domains` | Original collector candidates: DNS SANs plus a non-CA CN if distinct. These are unnormalized candidates, not verified DNS identities. |
+| `CommonName` | Pointer preserves absent CN versus an explicitly empty CN, using parsed subject attribute presence. |
+| `DNSNames` | DNS SANs only; nil means no SAN extension, non-nil empty means an extension with no DNS names. Other SAN types are outside this contract. |
+| `Identity` | Optional SHA-256 already calculated by upstream, with scope `certificate_der` or `submitted_precertificate_der`. Scopes are not interchangeable. Static CT precertificates have no submitted DER in the upstream conversion, so their identity is nil rather than a hash of empty bytes. No cross-protocol identity equivalence is promised. |
+| `Issuer` | Parsed issuer distinguished-name string; nil for an absent issuer name. No chain, DER, signature algorithm, or serial number is copied into the contract. |
+| `NotBefore`, `NotAfter` | Parsed validity times, represented by pointers; epoch zero is valid and never used as an absence sentinel. |
+| `Source`, `Index`, `Kind` | CT URL and protocol (`rfc6962` or `tiled`), valid zero-based entry index, and `certificate` or `precertificate`. The source/index pair identifies an observation, not necessarily a unique certificate. |
+| `OriginTime`, `ObservedTime` | CT leaf timestamp and local parser observation, respectively. The former uses the raw timestamp without floating-point conversion. Neither means domain registration or first global appearance. Nil is available for unknown times in the contract; successfully parsed current CT events provide both. |
+
+### Ownership and delivery policy
+
+The session copies every mutable pointer and slice before accepting an event. Producers must not mutate input during `Submit`; after it returns, the consumer owns its independent copy and may mutate or retain it. Strings and value structs are copied by value. No upstream types cross the consumer boundary. One consumer callback runs sequentially in a dedicated goroutine, independently of the CT workers and legacy clients.
+
+The initial waiting capacity is **1,000 events**, supplied using `event.DefaultCapacity`; the constructor also accepts a positive explicit capacity. This matches the existing per-log scanner item limit as a conservative initial count, not a measured optimum or a global byte budget. One additional event may be in the consumer callback. Variable-length names mean an event count does not impose a strict byte ceiling. The consumer's own retention remains its responsibility.
+
+`Submit` does not wait for consumer progress. It uses a short mutex-protected admission/copy operation and rejects a full queue with `ErrSaturated`. Each rejection increments `Stats().Saturated` exactly once, including concurrent submissions. Owners poll the aggregate counters; no per-event discard logs or automatic retries are generated. This prevents slow consumer execution from blocking CT acquisition through the new queue, but does not qualify throughput or prevent stalls in the retained legacy dispatcher.
+
+`Accepted` counts admissions and `Delivered` counts callbacks returning nil. `Canceled` and `ConsumerErrors` separately count abandoned queued/in-flight events and submissions rejected for the corresponding terminal reason. They exclude saturation. A failed callback has uncertain application side effects and is never retried. On consumer error the session terminates, retains that error, rejects later submissions and accounts for queued events as consumer-error losses; collection and legacy distribution continue. A context cancellation similarly abandons queued events with cancellation accounting. Terminal classification remains fixed once the session stops.
+
+The caller owns the session context and must cancel it, wait for `Done()`, inspect `Err()`, and observe `Stats()`. `Err()` is final after `Done()` closes. Cancellation is cooperative: a callback that ignores context can delay completion indefinitely. A callback that returns nil is counted as delivered even if cancellation occurred while it ran. Callback panics are programming errors and are not recovered. This task provides no complete-delivery, graceful-drain, durable acknowledgement, checkpoint-safety or exactly-once guarantee. Existing checkpoints still describe legacy forwarding, not internal consumer acceptance. The policy is isolated in `event.Delivery` so it can be revised without changing CT protocols.
+
+### Selective validation
+
+Offline tests use generated certificates and precertificate TBS data through the existing parser and Static CT conversion. They cover traditional/Static CT certificate and precertificate metadata, missing names, epoch/index zero, identity availability, JSON exclusion, and actual handler delivery alongside legacy forwarding. Delivery tests cover independent mutable copies, concurrent overflow accounting, cancellation, terminal consumer errors and queued-event accounting. The focused command `go test -mod=readonly -race ./event ./internal/certificatetransparency -run 'TestDelivery|TestInternalEvent' -count=1` passed from the upstream module using the available Go 1.27.4 toolchain and temporary caches. An additional test initially used the standard ASN.1 OID type instead of the existing CT dependency's type; correcting that test import resolved its compile failure. `git diff --check` also passed. No live CT run or benchmark was performed for these deterministic boundaries. These checks do not qualify malformed-input coverage, full CT log coverage or long-duration behavior.
 
 ## Upstream source baseline
 

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"log"
+
+	"github.com/d-Rickyy-b/certstream-server-go/event"
 )
 
 type Entry struct {
@@ -89,13 +91,14 @@ func (e *Entry) entryToJSONBytes() []byte {
 }
 
 type Data struct {
-	CertIndex  uint64     `json:"cert_index"`
-	CertLink   string     `json:"cert_link"`
-	Chain      []LeafCert `json:"chain,omitempty"`
-	LeafCert   LeafCert   `json:"leaf_cert"`
-	Seen       float64    `json:"seen"`
-	Source     Source     `json:"source"`
-	UpdateType string     `json:"update_type"`
+	InternalEvent *event.Event `json:"-"`
+	CertIndex     uint64       `json:"cert_index"`
+	CertLink      string       `json:"cert_link"`
+	Chain         []LeafCert   `json:"chain,omitempty"`
+	LeafCert      LeafCert     `json:"leaf_cert"`
+	Seen          float64      `json:"seen"`
+	Source        Source       `json:"source"`
+	UpdateType    string       `json:"update_type"`
 }
 
 const (

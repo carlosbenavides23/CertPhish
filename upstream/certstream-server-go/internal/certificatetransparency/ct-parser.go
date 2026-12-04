@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"hash"
 	"log"
+	"math"
 	"math/big"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/d-Rickyy-b/certstream-server-go/event"
 	"github.com/d-Rickyy-b/certstream-server-go/internal/models"
 
 	ct "github.com/google/certificate-transparency-go"
@@ -102,6 +104,7 @@ func parseData(entry *ct.RawLogEntry, operatorName, logName, ctURL, logType stri
 	}
 
 	data.Chain = chain
+	data.InternalEvent = parsedEvent(cert, data, rawData, isPrecert, entry.Leaf.TimestampedEntry.Timestamp)
 
 	return data, nil
 }
@@ -445,4 +448,43 @@ func ParseCertstreamEntry(rawEntry *ct.RawLogEntry, operatorName, logname, ctURL
 	}
 
 	return entry, nil
+}
+
+// parsedEvent reuses the parsed certificate and preserves metadata before the
+// legacy wire representation merges CN/SAN and substitutes empty values.
+func parsedEvent(cert *x509.Certificate, data models.Data, raw []byte, precert bool, timestamp uint64) *event.Event {
+	e := &event.Event{Domains: append([]string{}, data.LeafCert.AllDomains...),
+		Source: event.Source{URL: data.Source.URL, Protocol: data.Source.Type}, Index: data.CertIndex,
+		Kind: "certificate"}
+	for _, name := range cert.Subject.Names {
+		if name.Type.String() == "2.5.4.3" {
+			cn := cert.Subject.CommonName
+			e.CommonName = &cn
+			break
+		}
+	}
+	for _, ext := range cert.Extensions {
+		if ext.Id.Equal(x509.OIDExtensionSubjectAltName) {
+			e.DNSNames = append([]string{}, cert.DNSNames...)
+			break
+		}
+	}
+	if len(cert.Issuer.Names) > 0 {
+		issuer := cert.Issuer.String()
+		e.Issuer = &issuer
+	}
+	before, after := cert.NotBefore, cert.NotAfter
+	e.NotBefore, e.NotAfter = &before, &after
+	origin := ct.TimestampToTime(timestamp)
+	seen := time.UnixMilli(int64(math.Round(data.Seen * 1000)))
+	e.OriginTime, e.ObservedTime = &origin, &seen
+	scope := "certificate_der"
+	if precert {
+		e.Kind = "precertificate"
+		scope = "submitted_precertificate_der"
+	}
+	if len(raw) > 0 {
+		e.Identity = &event.Identity{SHA256: data.LeafCert.SHA256, Scope: scope}
+	}
+	return e
 }

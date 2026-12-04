@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/d-Rickyy-b/certstream-server-go/event"
 	"github.com/d-Rickyy-b/certstream-server-go/internal/broadcast"
 	"github.com/d-Rickyy-b/certstream-server-go/internal/config"
 	"github.com/d-Rickyy-b/certstream-server-go/internal/metrics"
@@ -31,6 +32,7 @@ var UserAgent = fmt.Sprintf("Certstream Server v%s (github.com/d-Rickyy-b/certst
 // Watcher is a central component within certstream-server-go. It manages the workers for all the monitored ct logs.
 // It keeps track of all the monitored logs and periodically checks for new logs that aren't monitored yet.
 type Watcher struct {
+	delivery   *event.Delivery
 	workers    []*worker
 	workersMu  sync.RWMutex
 	wg         sync.WaitGroup
@@ -53,6 +55,15 @@ func NewWatcherWithChannel(certChan chan models.Entry) *Watcher {
 	return &Watcher{
 		certChan: certChan,
 	}
+}
+
+// NewWatcherWithDelivery adds an optional independent structured consumer.
+// The caller owns its context, observes Stats/Done/Err, and must cancel it.
+// Original JSON distribution remains enabled.
+func NewWatcherWithDelivery(delivery *event.Delivery) *Watcher {
+	w := NewWatcher()
+	w.delivery = delivery
+	return w
 }
 
 // Start starts the watcher. This method is blocking.
@@ -84,7 +95,7 @@ func (w *Watcher) Start() {
 
 	log.Println("Started CT watcher")
 
-	go certHandler(w.certChan)
+	go certHandlerWithDelivery(w.certChan, w.delivery)
 	go w.watchNewLogs()
 
 	// Wait for all workers to finish
@@ -545,10 +556,16 @@ func (w *worker) foundPrecertCallback(rawEntry *ct.RawLogEntry) {
 // certHandler takes the entries out of the entryChan channel and broadcasts them to all clients.
 // Only a single instance of the certHandler runs per certstream server.
 func certHandler(entryChan chan models.Entry) {
-	var processed uint64
+	certHandlerWithDelivery(entryChan, nil)
+}
 
-	for {
-		entry := <-entryChan
+func certHandlerWithDelivery(entryChan chan models.Entry, delivery *event.Delivery) {
+	var processed uint64
+	for entry := range entryChan {
+		if delivery != nil && entry.Data.InternalEvent != nil {
+			// Rejections are exposed through aggregate Stats; never log per event.
+			_ = delivery.Submit(*entry.Data.InternalEvent)
+		}
 		processed++
 
 		if processed%1000 == 0 {

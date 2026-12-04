@@ -1,6 +1,6 @@
 # Development roadmap
 
-Current status: Stage 1 (Upstream baseline and research) is complete for its research and adaptation-planning objectives. Source review, bounded runtime observation, bottleneck comparison, and the proposed integration boundary are documented. The baseline is not a reliability qualification: bursty-load delivery, checkpoint recovery, graceful drain, full CT coverage, and long-duration stability remain open. Stage 2 has completed Task 2.1 source integration and its build/smoke validations; Task 2.2 has not started. The following stages are a proposed work sequence, not dates or delivery promises.
+Current status: Stage 1 (Upstream baseline and research) is complete for its research and adaptation-planning objectives. Source review, bounded runtime observation, bottleneck comparison, and the proposed integration boundary are documented. The baseline is not a reliability qualification: bursty-load delivery, checkpoint recovery, graceful drain, full CT coverage, and long-duration stability remain open. Stage 2 has completed Task 2.1 source integration and its build/smoke validations; Task 2.2 internal event delivery is implemented and selectively validated; Task 2.3 has not started. The following stages are a proposed work sequence, not dates or delivery promises.
 
 ## Stages
 
@@ -38,7 +38,18 @@ Status: complete. The unchanged v1.10.1 tree is incorporated at `upstream/certst
 - [x] Compare the incorporated files byte-for-byte against the pinned Git objects and compile the original server with `-mod=readonly`, keeping artifacts/caches in `/tmp`.
 - [x] Run briefly as UID 1000 using the unchanged experimental localhost configuration, obtain HTTP 200 metrics and three domains-only events, then close the consumer and reap the server after SIGTERM (exit 0, no forced kill).
 
-No required Task 2.1 validation remains pending. The Stage 1 reliability qualifications remain open; the brief smoke check does not resolve them or the previous shutdown observation. No internal consumer or source adaptation is implemented, and Task 2.2 has not started. No commits or pushes were made for this task.
+No required Task 2.1 validation remains pending. The Stage 1 reliability qualifications remain open; the brief smoke check does not resolve them or the previous shutdown observation. Task 2.1 was committed separately; subsequent source adaptation is tracked under Task 2.2 below.
+
+## Task 2.2 — Internal event delivery
+
+Status: complete for the approved initial policy. Structured delivery is opt-in through the Go API; the original command remains unchanged. See [Architecture](ARCHITECTURE.md#internal-structured-delivery--task-22) for the contract and guarantees.
+
+- [x] Define a collector-independent standard-library event model and preserve metadata from the already parsed certificate without duplicate parsing.
+- [x] Integrate before JSON serialization with independent data ownership and a bounded queue (initial capacity: 1,000 waiting events).
+- [x] Expose exact aggregate saturation counts, separate cancellation/consumer-error accounting, and explicit session completion/error reporting; no automatic retries.
+- [x] Validate structured/legacy delivery, relevant fields and absence, traditional/Static CT certificates and precertificates, ownership, concurrent saturation, cancellation and consumer errors with selective offline tests.
+
+Delivery completeness, durable acknowledgement, checkpoint recovery and graceful queue draining remain unimplemented/unqualified. The initial capacity is not performance-calibrated. No detection or persistence consumer is implemented. Task 2.3 has not started.
 
 ## Finalized decisions
 

@@ -4,11 +4,11 @@ A local system for early discovery of potential phishing domains using Certifica
 
 CertPhish includes the original collector from [certstream-server-go](https://github.com/d-Rickyy-b/certstream-server-go) and will add hybrid detection, prioritization, and selective storage. Its command-line interface will be named `ctph`.
 
-**Status:** upstream source integration (Task 2.1) is complete. The original server builds and passed a brief localhost smoke check. The internal consumer, detector, storage, and `ctph` CLI are not implemented.
+**Status:** upstream integration and opt-in structured in-memory delivery (Tasks 2.1–2.2) are implemented. Selective offline tests cover the delivery boundary. Detection, storage, and the `ctph` CLI are not implemented.
 
 ## Upstream source
 
-The unchanged v1.10.1 source is in `upstream/certstream-server-go/`, pinned to commit `6ae7d175ed0d4c95e58258fc7c735160dc35e7c2`. Provenance, validation and integration boundaries are recorded in [Architecture](docs/ARCHITECTURE.md#integrated-upstream-source).
+The v1.10.1 source, with the documented Task 2.2 delivery adaptation, is in `upstream/certstream-server-go/`, pinned to commit `6ae7d175ed0d4c95e58258fc7c735160dc35e7c2`. Provenance, validation and integration boundaries are recorded in [Architecture](docs/ARCHITECTURE.md#integrated-upstream-source).
 
 Build the original server with Go 1.25.0 or newer:
 
