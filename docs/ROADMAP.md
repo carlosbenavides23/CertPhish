@@ -49,7 +49,7 @@ Status: complete for the approved initial policy. Task 2.2 introduced opt-in del
 - [x] Expose exact aggregate saturation counts, separate cancellation/consumer-error accounting, and explicit session completion/error reporting; no automatic retries.
 - [x] Validate structured/legacy delivery, relevant fields and absence, traditional/Static CT certificates and precertificates, ownership, concurrent saturation, cancellation and consumer errors with selective offline tests.
 
-Delivery completeness, durable acknowledgement and checkpoint recovery remained unqualified at Task 2.2. The initial capacity is not performance-calibrated. No detection or persistence consumer is implemented. Later Task 2.4 and 2.5 outcomes are recorded in their sections.
+At the end of Task 2.2, checkpoint recovery and graceful queue draining were not yet implemented. [Task 2.4](#task-24--lifecycle-and-recovery) later added conservative source recovery and bounded draining; complete delivery and durable consumer acknowledgement are still not guaranteed. The initial capacity is not performance-calibrated. No detection or persistence consumer is implemented.
 
 ## Task 2.3 — Component removal
 
