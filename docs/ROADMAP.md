@@ -1,6 +1,6 @@
 # Development roadmap
 
-Current status: Stage 1 (Upstream baseline and research) is complete for its research and adaptation-planning objectives. Source review, bounded runtime observation, bottleneck comparison, and the proposed integration boundary are documented. The baseline is not a reliability qualification: bursty-load delivery, checkpoint recovery, graceful drain, full CT coverage, and long-duration stability remain open. Stage 2 has completed Task 2.1 source integration and its build/smoke validations; Task 2.2 internal event delivery is implemented and selectively validated; Tasks 2.3.1 dependency analysis and 2.3.2 headless component removal are complete; Task 2.4 lifecycle and conservative source recovery are implemented and selectively validated; Task 2.5 has not started. The following stages are a proposed work sequence, not dates or delivery promises.
+Current status: Stage 1 (Upstream baseline and research) is complete for its research and adaptation-planning objectives. Source review, bounded runtime observation, bottleneck comparison, and the proposed integration boundary are documented. The baseline is not a reliability qualification: bursty-load delivery, checkpoint recovery, graceful drain, full CT coverage, and long-duration stability remain open. Stage 2 (collector adaptation and validation) is complete with documented limitations. It completed Task 2.1 source integration and its build/smoke validations; Task 2.2 internal event delivery is implemented and selectively validated; Tasks 2.3.1 dependency analysis and 2.3.2 headless component removal are complete; Task 2.4 lifecycle and conservative source recovery are implemented and selectively validated; Task 2.5 is complete with limitations, as recorded below. The following stages are a proposed work sequence, not dates or delivery promises.
 
 ## Stages
 
@@ -49,7 +49,7 @@ Status: complete for the approved initial policy. Task 2.2 introduced opt-in del
 - [x] Expose exact aggregate saturation counts, separate cancellation/consumer-error accounting, and explicit session completion/error reporting; no automatic retries.
 - [x] Validate structured/legacy delivery, relevant fields and absence, traditional/Static CT certificates and precertificates, ownership, concurrent saturation, cancellation and consumer errors with selective offline tests.
 
-Delivery completeness, durable acknowledgement, checkpoint recovery and graceful queue draining remain unimplemented/unqualified. The initial capacity is not performance-calibrated. No detection or persistence consumer is implemented. Tasks 2.3.1 dependency analysis and 2.3.2 headless component removal are complete; Task 2.4 lifecycle and conservative source recovery are implemented and selectively validated; Task 2.5 has not started.
+Delivery completeness, durable acknowledgement and checkpoint recovery remained unqualified at Task 2.2. The initial capacity is not performance-calibrated. No detection or persistence consumer is implemented. Later Task 2.4 and 2.5 outcomes are recorded in their sections.
 
 ## Task 2.3 — Component removal
 
@@ -72,7 +72,13 @@ No performance improvement is claimed. The lifecycle/recovery limitations record
 - [x] Reject missing/invalid recovery files, distinguish known zero, initialize complete current-position maps, serialize periodic/final persistence and report pre-/post-rename failures.
 - [x] Validate relevant offline, file-fault, race and POSIX subprocess fixtures; preserve parser/chain/protocol tests and existing dependencies.
 
-No persistent queue, consumer transactional acknowledgement, new checkpoint format, new dependency, detection, SQLite or final CLI is introduced. Cross-process checkpoint-path exclusion is an operator requirement, not an implemented lock. Callback/file/diagnostic noncooperation can require forced process exit with incomplete cleanup. Full coverage, long-duration stability, complete delivery and universal crash durability remain unqualified. Task 2.5 has not started.
+No persistent queue, consumer transactional acknowledgement, new checkpoint format, new dependency, detection, SQLite or final CLI is introduced. Cross-process checkpoint-path exclusion is an operator requirement, not an implemented lock. Callback/file/diagnostic noncooperation can require forced process exit with incomplete cleanup. Full coverage, long-duration stability, complete delivery and universal crash durability remain unqualified. Task 2.5 is complete with limitations, as recorded below.
+
+## Task 2.5 — Collector validation
+
+Status: complete with limitations. Experiments A and B evaluated bounded runtime operation and mixed Traditional/Static CT recovery. B showed index progress and recovery for the Static log; Cloudflare Traditional CT did not advance, so that result alone could not qualify Traditional recovery. The reduced C experiment selected active DigiCert Wyvern2027h1 using punctual STH observations, initialized an independent current-position checkpoint, and demonstrated two 60-second runs with a 30-second stopped interval. On restart, the persisted index resumed and advanced; aggregate processed, accepted and delivered counts matched inclusive index progression. All three experiments recorded controlled SIGTERM shutdowns with exit code 0. A and B also recorded acquisition errors/restarts and degraded periods; C had no runtime worker restart, while shutdown canceled an in-flight CT request. See the ignored internal experiment records for detailed evidence.
+
+Phase 2 (collector adaptation and validation) is complete with these limitations. The experiments do not establish full CT log coverage, absence of acquisition gaps, transactional consumer acknowledgement, lossless or exactly-once delivery, or checkpoint durability under abrupt process/system failure. Inclusive checkpoint semantics can replay the boundary entry. Aggregate counters do not prove individual-event completeness. No durable persistence consumer was exercised. Stage 3 has not started.
 
 ## Finalized decisions
 
