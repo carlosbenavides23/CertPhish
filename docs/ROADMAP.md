@@ -90,7 +90,7 @@ This is the approved structural prerequisite for Detection Core. No detector dir
 
 ## Task 3.1 — Detection contracts and evaluation criteria
 
-Status: complete (documentation and owner decisions only). The approved [detection contracts](ARCHITECTURE.md#detection-contracts--task-31), [completeness semantics](DETECTION.md#assessment-completeness) and [separate acceptance dimensions](EXPERIMENTATION.md#detection-core-acceptance--task-31) govern future implementation. No detector code or directory was introduced. Task 3.2 has not started.
+Status: complete (documentation and owner decisions only). The approved [detection contracts](ARCHITECTURE.md#detection-contracts--task-31), [completeness semantics](DETECTION.md#assessment-completeness) and [separate acceptance dimensions](EXPERIMENTATION.md#detection-core-acceptance--task-31) govern future implementation. No detector code or directory was introduced by Task 3.1; the subsequent normalization implementation is recorded below.
 
 ### Pending decisions by subsequent task
 
@@ -98,7 +98,7 @@ The assignments below record unresolved work; they do not approve the internal r
 
 | Task | Pending decisions |
 |---|---|
-| 3.2 — Normalization and provenance | Exact DNS/IDN/Unicode/punycode/wildcard handling, PSL policy, CN/provenance treatment, implementation/dependency and data versions, input limits and their disposition. |
+| 3.2 — Normalization and provenance | Implemented in Task 3.2.2 below. Representative coverage effects, data freshness and resource-limit suitability remain to be measured; precise PRIVATE/unlisted reporting is deferred. |
 | 3.3 — Catalog and configuration | Verified initial brands/official domains, alias languages and matching scopes, ambiguity, exceptions, schema/file organization and validation policy. |
 | 3.4 — Features and evaluator | Rule algorithms and applicability, comparison spans, feature/evidence structures and Unicode coverage. Incorporate microbenchmarks and initial uncached measurement under the approved acceptance criteria. |
 | 3.5 — Classification and explanations | Correlation treatment, weights, thresholds, score/priority availability for insufficient incomplete evidence, tier eligibility and concrete explanation/policy identifiers. |
@@ -107,6 +107,12 @@ The assignments below record unresolved work; they do not approve the internal r
 | 3.8 — Consumer integration | Concrete result/consumer interfaces, ownership and partial-result/error publication, cancellation details consistent with synchronous completion. No additional queues or detector concurrency in the initial model. |
 | 3.9 — Capacity and optimizations | Representative workloads/catalog sizes, resource budgets and measurement-based optimization proposals; no requirement to optimize or achieve the reference rate at any cost. |
 | 3.10 — Quality calibration | Labeled corpus and review process, review capacity, evidence sufficiency, policy calibration and quantitative quality goals only when representative evidence supports them. Functional and calibrated status remain separate. |
+
+## Task 3.2 — Normalization and provenance
+
+Task 3.2.1 design is complete and owner-approved, with the implementation clarification that the selected UTS #46 profile accepts emoji. Task 3.2.2 is complete: `internal/detection/` implements the [normalization/provenance contract and provisional limits](DETECTION.md#normalization-and-provenance--task-322), independent of collector internals and without delivery integration, rules, scoring, catalog, cache or persistence. Existing event/delivery semantics and queue capacities remain unchanged. No CLI/YAML controls were added.
+
+The compatible x/net v0.52.0 pin was adopted after a targeted version, advisory, license and embedded-data review; other dependency pins and the Go minimum are unchanged. Boundary mitigations and data-age limitations are documented with the effective versions in Detection. [Selective validation and synthetic microbenchmarks](EXPERIMENTATION.md#normalizer-validation--task-322) passed; no live CT requests or Phase 2 experiments were run. Suitability of provisional limits, real rejection rates, representative processing costs and later dataset/profile evolution remain evaluation work. This does not complete the evaluator or establish detection quality. Task 3.3 has not started.
 
 ## Finalized decisions
 
@@ -117,7 +123,7 @@ CertPhish name, `ctph` CLI, Go, CertStream Go adaptation, modular architecture, 
 - Reliable complete delivery under bursty load, full CT log coverage and long-duration stability remain unqualified. Task 2.4 implements bounded cooperative draining and conservative source recovery with the documented limits; universal crash durability and cross-process locking are not guaranteed.
 - Final integration/lifecycle interface, source layout, dependencies actually removable after decoupling, third-party notices, and upstream maintenance.
 - Physical SQLite schema, driver, indices and migrations; final paths.
-- Specific algorithms, verified brand catalog, normalization, weights and thresholds, profiles, and enrichment sources.
+- Specific rule algorithms, verified brand catalog, weights and thresholds, profiles, and enrichment sources; normalization evolution follows the versioned Task 3.2 policy.
 - Cache, batch and queue sizes; concurrency, network limits, overload behavior, and measurable objectives.
 - Process-control mechanism, final CLI syntax, JSON/JSONL and configuration contracts.
 - Recovery/drain policy is implemented under the approved Task 2.4 scope; future historical catch-up controls and retention of statistics/logs/samples remain undecided.

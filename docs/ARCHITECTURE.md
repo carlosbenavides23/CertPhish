@@ -45,11 +45,11 @@ These are modules within one application, not separate services or a requirement
 
 ## Detection contracts — Task 3.1
 
-Status: owner-approved architecture and acceptance contract; the detector is not implemented. Its location is `internal/detection/`. The input remains the existing `event.Event` from `internal/event`, without initial changes or certificate reparsing. Detection depends on this shared contract, not collector-specific models, acquisition, parser or checkpoint internals. Existing field absence, identity scope, provenance and ownership semantics remain applicable.
+Status: owner-approved architecture and acceptance contract; normalization/provenance is implemented under Task 3.2.2, while the evaluator and classification remain unimplemented. Its location is `internal/detection/`. The input remains the existing `event.Event` from `internal/event`, without initial changes or certificate reparsing. Detection depends on this shared contract, not collector-specific models, acquisition, parser or checkpoint internals. Existing field absence, identity scope, provenance and ownership semantics remain applicable.
 
 ### Analysis and result boundaries
 
-Evaluate each full DNS name or wildcard pattern individually, preserving shared certificate context. Registrable domains may provide context but must not merge candidate identities. A finding about one name must not automatically transfer risk to another name in the same certificate. Detailed normalization, wildcard representation and name provenance policies remain for their implementation tasks.
+Evaluate each full DNS name or wildcard pattern individually, preserving shared certificate context. Registrable domains may provide context but must not merge candidate identities. A finding about one name must not automatically transfer risk to another name in the same certificate. Implemented normalization, wildcard and provenance semantics are defined in [Detection](DETECTION.md#normalization-and-provenance--task-322).
 
 Separate the event assessment from its individual domain assessments. The approved semantic output requirements below do not prescribe Go structs, signatures, encodings or numeric policy parameters.
 
@@ -83,7 +83,9 @@ The imported subtree initially retained the upstream module path and internal pa
 - `config/config.sample.yaml`: unchanged operational example. Default `--config config.yaml`, `CERTSTREAM_` overrides and checkpoint paths retain their existing semantics; use an explicit configuration path.
 - Root `go.mod`, `go.sum`, `LICENSE` and `.golangci.yml`; upstream attribution/adaptation notes and the unchanged historical changelog are in `docs/upstream/`.
 
-`internal/detection` is reserved conceptually; no directory or placeholder implementation exists. Build from the repository root using `go build -mod=readonly -o /tmp/ctph ./cmd/ctph`. The command is the existing minimal-consumer development runner, not the final detection/storage CLI. This mechanical migration changes imports/package locations and command naming, not collection, queues, event fields, source recovery or shutdown policies. See [upstream adaptation notes](upstream/README.md). The Task 2.1 commands below intentionally retain historical paths.
+`internal/detection` now contains the Task 3.2.2 normalizer and its owned candidate/evidence/diagnostic/coverage result types. `NewNormalizer().NormalizeEvent(ctx, event)` is synchronous and event-local; only `event.Event.Domains` admits candidates. It has no collector import, delivery integration, classification, cache or persistence. The result carries scoped event/observation references; shared certificate context remains in the caller's unchanged event. Result completeness means normalization completeness only. Invalid/limited inputs return explicit outcomes; cancellation/invariant failures return errors with incomplete results. Future integration must propagate these through delivery.
+
+The command still uses its existing minimal consumer. Build from the repository root using `go build -mod=readonly -o /tmp/ctph ./cmd/ctph`. The command is the existing minimal-consumer development runner, not the final detection/storage CLI. This mechanical migration changes imports/package locations and command naming, not collection, queues, event fields, source recovery or shutdown policies. See [upstream adaptation notes](upstream/README.md). The Task 2.1 commands below intentionally retain historical paths.
 
 ### Task 2.1 validation
 
