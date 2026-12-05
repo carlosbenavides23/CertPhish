@@ -4,7 +4,7 @@ A local system for early discovery of potential phishing domains using Certifica
 
 CertPhish includes the original collector from [certstream-server-go](https://github.com/d-Rickyy-b/certstream-server-go) and will add hybrid detection, prioritization, and selective storage. The current development executable is `ctph`.
 
-**Status:** the adapted headless collector delivers structured events internally (through Task 2.4.2, including bounded shutdown and conservative source recovery). Selective offline tests cover collection/delivery boundaries. Phase 2 is complete with limitations. Task 3.0 moves the Go module to the repository root; detection, storage and the final CLI workflows are not implemented.
+**Status:** the headless collector is available as the `ctph` development executable, and Phase 2 is complete with documented limitations. [Task 3.2.2](docs/DETECTION.md#normalization-and-provenance--task-322) implements standalone domain normalization and provenance tracking; it is not yet integrated into the collector. Detection rules, classification, storage, and final CLI workflows are not implemented.
 
 ## Upstream source
 
