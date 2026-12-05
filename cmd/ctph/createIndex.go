@@ -7,8 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/d-Rickyy-b/certstream-server-go/internal/certstream"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/config"
+	"github.com/carlosbenavides23/CertPhish/internal/collector"
+	"github.com/carlosbenavides23/CertPhish/internal/collector/config"
 )
 
 // createIndexCmd represents the createIndex command.
@@ -29,7 +29,7 @@ create-index will create and pre fill the ct-index.json file with the current va
 			return fmt.Errorf("failed to read config file: %w", readConfErr)
 		}
 
-		certstreamServer := certstream.NewRawCertstream(conf)
+		certstreamServer := collector.NewRawCertstream(conf)
 
 		force, err := cmd.Flags().GetBool("force")
 		if err != nil {

@@ -9,15 +9,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/d-Rickyy-b/certstream-server-go/event"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/certstream"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/config"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/metrics"
+	"github.com/carlosbenavides23/CertPhish/internal/collector"
+	"github.com/carlosbenavides23/CertPhish/internal/collector/config"
+	"github.com/carlosbenavides23/CertPhish/internal/collector/metrics"
+	"github.com/carlosbenavides23/CertPhish/internal/event"
 )
 
 func TestAggregateReport(t *testing.T) {
 	var output bytes.Buffer
-	report(&output, certstream.Snapshot{CT: metrics.Snapshot{Certificates: 2, Precertificates: 3}, Delivery: event.Stats{Accepted: 4, Delivered: 1, Saturated: 8, Canceled: 2, ConsumerErrors: 1}})
+	report(&output, collector.Snapshot{CT: metrics.Snapshot{Certificates: 2, Precertificates: 3}, Delivery: event.Stats{Accepted: 4, Delivered: 1, Saturated: 8, Canceled: 2, ConsumerErrors: 1}})
 	for _, field := range []string{"ct_certificates=2", "ct_precertificates=3", "ct_processed=5", "events_accepted=4", "events_delivered=1", "rejected_saturation=8", "canceled=2", "consumer_errors=1"} {
 		if !strings.Contains(output.String(), field) {
 			t.Fatal("missing aggregate", field)

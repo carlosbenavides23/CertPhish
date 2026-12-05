@@ -88,7 +88,7 @@ func TestUnknownKeysAndInvalidYAML(t *testing.T) {
 	}
 }
 func TestExampleConfiguration(t *testing.T) {
-	if _, err := ReadConfig("../../config.sample.yaml"); err != nil {
+	if _, err := ReadConfig("../../../config/config.sample.yaml"); err != nil {
 		t.Fatal(err)
 	}
 }

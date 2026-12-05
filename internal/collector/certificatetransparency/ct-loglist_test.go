@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/certificate-transparency-go/loglist3"
 
-	"github.com/d-Rickyy-b/certstream-server-go/internal/config"
+	"github.com/carlosbenavides23/CertPhish/internal/collector/config"
 )
 
 var emptyLogList = loglist3.LogList{}

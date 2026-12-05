@@ -2,6 +2,8 @@
 
 The primary interface is `ctph`. It must serve both humans and agents and Unix tools. No TUI or web interface will be implemented initially.
 
+The executable now builds from `cmd/ctph` in the root Go module. It currently provides the development collector, `--version`, `validate` and `create-index`; the workflows below remain conceptual. Use `--config config/config.sample.yaml` for the repository example; existing configuration search/environment semantics are unchanged.
+
 ## Conceptual commands
 
 | Command | Responsibility |

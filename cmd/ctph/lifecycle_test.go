@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/config"
+	"github.com/carlosbenavides23/CertPhish/internal/collector/config"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/d-Rickyy-b/certstream-server-go/internal/certstream"
+	"github.com/carlosbenavides23/CertPhish/internal/collector"
 )
 
 func TestBudgetAndSupervisorCompletion(t *testing.T) {
-	if certstream.CooperativeShutdown != 25*time.Second || certstream.GlobalShutdown != 30*time.Second {
+	if collector.CooperativeShutdown != 25*time.Second || collector.GlobalShutdown != 30*time.Second {
 		t.Fatal("production budget changed")
 	}
 	sentinel := errors.New("consumer error concurrent with signal")

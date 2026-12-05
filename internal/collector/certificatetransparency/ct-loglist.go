@@ -9,8 +9,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/d-Rickyy-b/certstream-server-go/internal/config"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/metrics"
+	"github.com/carlosbenavides23/CertPhish/internal/collector/config"
+	"github.com/carlosbenavides23/CertPhish/internal/collector/metrics"
 	"github.com/google/certificate-transparency-go/loglist3"
 )
 

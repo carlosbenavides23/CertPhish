@@ -8,14 +8,14 @@ import (
 	"os"
 	"time"
 
-	"github.com/d-Rickyy-b/certstream-server-go/event"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/certstream"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/config"
+	"github.com/carlosbenavides23/CertPhish/internal/collector"
+	"github.com/carlosbenavides23/CertPhish/internal/collector/config"
+	"github.com/carlosbenavides23/CertPhish/internal/event"
 	"github.com/spf13/cobra"
 )
 
 var rootCmd = &cobra.Command{
-	Use:           "certstream-server-go",
+	Use:           "ctph",
 	SilenceErrors: true, SilenceUsage: true,
 	Short: "CertPhish headless collector development runner",
 	RunE: func(cmd *cobra.Command, _ []string) error {
@@ -39,14 +39,14 @@ var rootCmd = &cobra.Command{
 	},
 }
 
-func report(w io.Writer, s certstream.Snapshot) error {
+func report(w io.Writer, s collector.Snapshot) error {
 	_, err := fmt.Fprintf(w, "collector ct_certificates=%d ct_precertificates=%d ct_processed=%d events_accepted=%d events_delivered=%d rejected_saturation=%d canceled=%d consumer_errors=%d expired=%d uncertain=%d rejected_terminal=%d queued=%d parser_rejected=%d acquisition_expired=%d acquisition_canceled=%d workers=%d degraded=%t\n", s.CT.Certificates, s.CT.Precertificates, s.CT.Certificates+s.CT.Precertificates, s.Delivery.Accepted, s.Delivery.Delivered, s.Delivery.Saturated, s.Delivery.Canceled, s.Delivery.ConsumerErrors, s.Delivery.Expired, s.Delivery.Uncertain, s.Delivery.RejectedTerminal, s.Delivery.Queued, s.CT.ParserRejected, s.CT.AcquisitionExpired, s.CT.AcquisitionCanceled, s.Source.Workers, s.Source.Degraded)
 	return err
 }
 
 // The development consumer accepts structured events without detection or retention.
 func runDevelopment(ctx context.Context, cfg config.Config, stderr io.Writer) error {
-	c, err := certstream.NewCollector(ctx, cfg, func(context.Context, event.Event) error { return nil })
+	c, err := collector.NewCollector(ctx, cfg, func(context.Context, event.Event) error { return nil })
 	if err != nil {
 		return err
 	}

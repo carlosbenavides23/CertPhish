@@ -29,12 +29,11 @@ Planned license: MIT. Preserve original notices for reused code and review depen
 
 ## Development collector
 
-Tasks 2.3.2–2.4.2 provide a headless development executable; `ctph` and detection/storage commands remain unimplemented. It performs outbound CT requests and uses a minimal in-memory consumer without individual event output or persistence. It opens no inbound services. Run from the nested module directory without root:
+Tasks 2.3.2–2.4.2 provide a headless development executable; Task 3.0 names this executable `ctph`; detection/storage and final process-control commands remain unimplemented. It performs outbound CT requests and uses a minimal in-memory consumer without individual event output or persistence. It opens no inbound services. Run from the repository root without root:
 
 ```sh
-cd upstream/certstream-server-go
-go build -mod=readonly -o /tmp/certphish-collector ./cmd/certstream-server-go
-/tmp/certphish-collector --config config.sample.yaml
+go build -mod=readonly -o /tmp/ctph ./cmd/ctph
+/tmp/ctph --config config/config.sample.yaml
 ```
 
 Use Ctrl-C (SIGINT) or SIGTERM to request stop. Only one collector or index initializer may own process-global state; concurrent initialization is rejected. Across separate processes, checkpoint-path ownership is exclusively the operator's responsibility: there is no cross-process file lock. Never share a checkpoint path between live writers or run create-index against it. There is no automatic startup. Configured recovery files are the only collector state written; recovery defaults to false. Build output stays outside the source tree.
@@ -43,7 +42,7 @@ Every ten seconds, and once on completion, stderr reports cumulative `ct_certifi
 
 ### Current configuration
 
-`config.sample.yaml` is the current example. Retained options:
+`config/config.sample.yaml` is the current example. Retained options:
 
 | Key under `general` | Default / behavior |
 |---|---|
@@ -62,8 +61,8 @@ Known removed options produce explicit errors, even if disabled/empty: `webserve
 Validate configuration or initialize current positions without starting collection:
 
 ```sh
-/tmp/certphish-collector --config config.sample.yaml validate
-/tmp/certphish-collector --config config.sample.yaml create-index --out /tmp/certphish-current-index.json
+/tmp/ctph --config config/config.sample.yaml validate
+/tmp/ctph --config config/config.sample.yaml create-index --out /tmp/certphish-current-index.json
 ```
 
 `create-index` queries every selected traditional STH and Static CT checkpoint using the command context and publishes only a complete successful map. Failure/cancellation before persistence preserves the existing file; no partially initialized zero map is published. It refuses an existing output unless `--force` is supplied. Existing valid retired/unselected positions are retained when refreshing an output. An existing invalid output is rejected even with `--force`; preserve it for investigation and use a new output path for deliberate reinitialization. The existence check is not a cross-process locking/no-clobber guarantee. Point `general.recovery.ct_index_file` to the chosen file before explicitly enabling recovery.

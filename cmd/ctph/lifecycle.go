@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/d-Rickyy-b/certstream-server-go/internal/certstream"
+	"github.com/carlosbenavides23/CertPhish/internal/collector"
 )
 
 type shutdownNoticeKey struct{}
@@ -55,7 +55,7 @@ func supervise(parent context.Context, signals <-chan os.Signal, notice chan tim
 		select {
 		case err := <-result:
 			if !end.IsZero() && !time.Now().Before(end) {
-				return errors.Join(err, certstream.ErrIncomplete)
+				return errors.Join(err, collector.ErrIncomplete)
 			}
 			return err
 		case <-parentDone:
@@ -66,7 +66,7 @@ func supervise(parent context.Context, signals <-chan os.Signal, notice chan tim
 		case <-signals:
 			if stopping {
 				force(1)
-				return certstream.ErrIncomplete
+				return collector.ErrIncomplete
 			}
 			stopping = true
 			arm(time.Now())
@@ -75,7 +75,7 @@ func supervise(parent context.Context, signals <-chan os.Signal, notice chan tim
 			arm(at)
 		case <-deadline:
 			force(1)
-			return errors.Join(certstream.ErrIncomplete, errors.New("executable shutdown deadline expired"))
+			return errors.Join(collector.ErrIncomplete, errors.New("executable shutdown deadline expired"))
 		}
 	}
 }
@@ -83,7 +83,7 @@ func executeProcess(run func(context.Context) error) error {
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(signals)
-	return supervise(context.Background(), signals, make(chan time.Time, 1), certstream.GlobalShutdown, run, func(code int) {
+	return supervise(context.Background(), signals, make(chan time.Time, 1), collector.GlobalShutdown, run, func(code int) {
 		go func() { fmt.Fprintln(os.Stderr, "collector shutdown incomplete: forced executable exit") }()
 		os.Exit(code)
 	})

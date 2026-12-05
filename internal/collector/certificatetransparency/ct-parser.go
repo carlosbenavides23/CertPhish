@@ -15,15 +15,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/d-Rickyy-b/certstream-server-go/event"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/models"
+	"github.com/carlosbenavides23/CertPhish/internal/collector/models"
+	"github.com/carlosbenavides23/CertPhish/internal/event"
 
 	ct "github.com/google/certificate-transparency-go"
 	"github.com/google/certificate-transparency-go/x509"
 	"github.com/google/certificate-transparency-go/x509/pkix"
 )
 
-// parseData converts a *ct.RawLogEntry struct into a certstream.Data struct by copying some values and calculating others.
+// parseData converts a *ct.RawLogEntry struct into a collector.Data struct by copying some values and calculating others.
 func parseData(entry *ct.RawLogEntry, operatorName, logName, ctURL, logType string) (models.Data, error) {
 	var certLink string
 	// There is no direct link for tiled ct logs

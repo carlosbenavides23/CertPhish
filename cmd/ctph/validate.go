@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/d-Rickyy-b/certstream-server-go/internal/config"
+	"github.com/carlosbenavides23/CertPhish/internal/collector/config"
 )
 
 // validateCmd represents the validate command.

@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/d-Rickyy-b/certstream-server-go/event"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/metrics"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/models"
+	"github.com/carlosbenavides23/CertPhish/internal/collector/metrics"
+	"github.com/carlosbenavides23/CertPhish/internal/collector/models"
+	"github.com/carlosbenavides23/CertPhish/internal/event"
 	ct "github.com/google/certificate-transparency-go"
 	ctx509 "github.com/google/certificate-transparency-go/x509"
 	ctpkix "github.com/google/certificate-transparency-go/x509/pkix"

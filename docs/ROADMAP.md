@@ -78,7 +78,15 @@ No persistent queue, consumer transactional acknowledgement, new checkpoint form
 
 Status: complete with limitations. Experiments A and B evaluated bounded runtime operation and mixed Traditional/Static CT recovery. B showed index progress and recovery for the Static log; Cloudflare Traditional CT did not advance, so that result alone could not qualify Traditional recovery. The reduced C experiment selected active DigiCert Wyvern2027h1 using punctual STH observations, initialized an independent current-position checkpoint, and demonstrated two 60-second runs with a 30-second stopped interval. On restart, the persisted index resumed and advanced; aggregate processed, accepted and delivered counts matched inclusive index progression. All three experiments recorded controlled SIGTERM shutdowns with exit code 0. A and B also recorded acquisition errors/restarts and degraded periods; C had no runtime worker restart, while shutdown canceled an in-flight CT request. See the ignored internal experiment records for detailed evidence.
 
-Phase 2 (collector adaptation and validation) is complete with these limitations. The experiments do not establish full CT log coverage, absence of acquisition gaps, transactional consumer acknowledgement, lossless or exactly-once delivery, or checkpoint durability under abrupt process/system failure. Inclusive checkpoint semantics can replay the boundary entry. Aggregate counters do not prove individual-event completeness. No durable persistence consumer was exercised. Stage 3 has not started.
+Phase 2 (collector adaptation and validation) is complete with these limitations. The experiments do not establish full CT log coverage, absence of acquisition gaps, transactional consumer acknowledgement, lossless or exactly-once delivery, or checkpoint durability under abrupt process/system failure. Inclusive checkpoint semantics can replay the boundary entry. Aggregate counters do not prove individual-event completeness. No durable persistence consumer was exercised. At Phase 2 closure, Stage 3 had not started; the subsequently approved structural prerequisite is recorded below.
+
+## Task 3.0 — Repository restructuring
+
+Status: complete. CertPhish now has one root Go module, `github.com/carlosbenavides23/CertPhish`, and builds `ctph` from `cmd/ctph`. Collector/session composition and its supporting packages live under `internal/collector`; the unchanged shared event and delivery contracts live under `internal/event`. The operational example is under `config`. Upstream MIT attribution, the pinned revision and historical changelog are preserved. Dependencies, Go minimum, queues, recovery and shutdown semantics are unchanged. See [current layout](ARCHITECTURE.md#current-repository-layout--task-30).
+
+Validation from the root: package resolution, executable build, `--version`, sample-configuration `validate`, all existing affected offline tests and `git diff --check` passed. Socket-based offline fixtures required execution outside the socket-restricted sandbox; no real CT requests or Phase 2 experiments were run.
+
+This is the approved structural prerequisite for Detection Core. No detector directory or placeholder was created; Task 3.1 has not started. Phase 2 remains closed with its existing limitations.
 
 ## Finalized decisions
 

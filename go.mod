@@ -1,4 +1,4 @@
-module github.com/d-Rickyy-b/certstream-server-go
+module github.com/carlosbenavides23/CertPhish
 
 go 1.25.0
 

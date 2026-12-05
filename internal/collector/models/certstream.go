@@ -1,6 +1,6 @@
 package models
 
-import "github.com/d-Rickyy-b/certstream-server-go/event"
+import "github.com/carlosbenavides23/CertPhish/internal/event"
 
 // Entry is the acquisition/parser envelope, not an external wire message.
 type Entry struct {

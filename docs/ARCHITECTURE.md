@@ -47,7 +47,17 @@ These are modules within one application, not separate services or a requirement
 
 Task 2.1 incorporates the complete original tree from [certstream-server-go](https://github.com/d-Rickyy-b/certstream-server-go), version `v1.10.1`, commit `6ae7d175ed0d4c95e58258fc7c735160dc35e7c2`, into `upstream/certstream-server-go/`. It was exported from that Git revision without a nested repository or submodule. All 59 tracked files were compared byte-for-byte with Git objects from the pinned revision, including `go.mod`, `go.sum`, the MIT `LICENSE`, copyright notices and original README attribution. At Task 2.1 completion, no upstream files or components had been removed or modified; the Task 2.2 changes below are the first adaptation.
 
-The imported subtree retained the upstream Go module path `github.com/d-Rickyy-b/certstream-server-go` and its internal package layout. Task 2.3.2 subsequently removed external distribution and obsolete utilities/packaging, retaining the collector, parser, internal contract, development command and notices. Keeping it as the original module avoids import rewrites at this stage; it does not introduce another service or a vendoring system. Build from the subtree directory. Inherited deployment/publication `.github` and Docker assets have now been removed; source provenance and the original LICENSE/CHANGELOG are preserved. There is no root Go module or implemented detection consumer yet. The `ctph` name remains the planned final executable; the retained command is now a headless development runner, not the final CLI.
+The imported subtree initially retained the upstream module path and internal package layout. Tasks 2.2–2.4 adapted delivery and lifecycle and removed legacy distribution. Task 3.0 now uses a single root module, `github.com/carlosbenavides23/CertPhish`, with the same Go 1.25.0 minimum and unchanged dependency versions.
+
+### Current repository layout — Task 3.0
+
+- `cmd/ctph`: existing development command, signals, version, configuration validation and current-position initialization.
+- `internal/collector`: collector/session composition (package `collector`); subpackages `certificatetransparency`, `config`, `metrics` and `models` retain acquisition/parser, configuration, checkpoint/counter and intermediate-model responsibilities.
+- `internal/event`: shared event contract and bounded delivery; it still imports only the standard library and has no collector-internal dependency.
+- `config/config.sample.yaml`: unchanged operational example. Default `--config config.yaml`, `CERTSTREAM_` overrides and checkpoint paths retain their existing semantics; use an explicit configuration path.
+- Root `go.mod`, `go.sum`, `LICENSE` and `.golangci.yml`; upstream attribution/adaptation notes and the unchanged historical changelog are in `docs/upstream/`.
+
+`internal/detection` is reserved conceptually; no directory or placeholder implementation exists. Build from the repository root using `go build -mod=readonly -o /tmp/ctph ./cmd/ctph`. The command is the existing minimal-consumer development runner, not the final detection/storage CLI. This mechanical migration changes imports/package locations and command naming, not collection, queues, event fields, source recovery or shutdown policies. See [upstream adaptation notes](upstream/README.md). The Task 2.1 commands below intentionally retain historical paths.
 
 ### Task 2.1 validation
 
@@ -65,7 +75,7 @@ This is source/build/smoke validation only. It does not repeat the baseline benc
 
 ## Current lifecycle and recovery — Task 2.4.2
 
-Status: implemented and selectively validated offline. `internal/certstream.Collector` owns a single-use source session, delivery, periodic checkpoint writer, stop notification and terminal result. `Stop`/`Close` request an idempotent graceful stop; parent context cancellation is a stop request rather than immediate cancellation of delivery. `Done` closes when owned acquisition, handoff, delivery and persistence have actually completed. `Start` may return an incomplete error before `Done` if external work cannot finish. `ConsumerError` retains a callback's original error, including a late or cancellation-shaped error. Process-global ownership excludes another collector or current-position initializer until outstanding work releases it, including after a timed-out return.
+Status: implemented and selectively validated offline. `internal/collector.Collector` owns a single-use source session, delivery, periodic checkpoint writer, stop notification and terminal result. `Stop`/`Close` request an idempotent graceful stop; parent context cancellation is a stop request rather than immediate cancellation of delivery. `Done` closes when owned acquisition, handoff, delivery and persistence have actually completed. `Start` may return an incomplete error before `Done` if external work cannot finish. `ConsumerError` retains a callback's original error, including a late or cancellation-shaped error. Process-global ownership excludes another collector or current-position initializer until outstanding work releases it, including after a timed-out return.
 
 ### Shutdown and ownership
 
@@ -119,7 +129,7 @@ Validation: coherent-unit builds; focused offline config, composition, discovery
 
 ## Internal structured delivery — Task 2.2
 
-The ownership/accounting paragraphs in this historical section describe Task 2.2; current drain and counter semantics are above, while the Event field contract remains unchanged. At Task 2.2 completion, delivery was an opt-in Go integration, not enabled by the original server command. Task 2.3.2 now makes it the only delivery path as described above. The collector-independent contract and bounded delivery session live in `upstream/certstream-server-go/event/` and import only the standard library. `NewWatcherWithDelivery` accepts a caller-owned session. The legacy distribution references in this Task 2.2 history were removed by Task 2.3.2. No detector, storage, new CLI, protocol change, or dependency change is included.
+The ownership/accounting paragraphs in this historical section describe Task 2.2; current drain and counter semantics are above, while the Event field contract remains unchanged. At Task 2.2 completion, delivery was an opt-in Go integration, not enabled by the original server command. Task 2.3.2 now makes it the only delivery path as described above. The collector-independent contract and bounded delivery session now live in `internal/event/` (originally `upstream/certstream-server-go/event/`) and import only the standard library. `NewWatcherWithDelivery` accepts a caller-owned session. The legacy distribution references in this Task 2.2 history were removed by Task 2.3.2. No detector, storage, new CLI, protocol change, or dependency change is included.
 
 ### Event contract
 

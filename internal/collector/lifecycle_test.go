@@ -1,4 +1,4 @@
-package certstream
+package collector
 
 import (
 	"context"
@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/d-Rickyy-b/certstream-server-go/event"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/config"
+	"github.com/carlosbenavides23/CertPhish/internal/collector/config"
+	"github.com/carlosbenavides23/CertPhish/internal/event"
 )
 
 func waitLifecycle(t *testing.T, ch <-chan struct{}) {

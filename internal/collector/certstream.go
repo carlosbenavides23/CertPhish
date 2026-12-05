@@ -1,5 +1,5 @@
-// Package certstream owns the local collector lifecycle, not process termination.
-package certstream
+// Package collector owns the local collector lifecycle, not process termination.
+package collector
 
 import (
 	"context"
@@ -9,10 +9,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/d-Rickyy-b/certstream-server-go/event"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/certificatetransparency"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/config"
-	"github.com/d-Rickyy-b/certstream-server-go/internal/metrics"
+	"github.com/carlosbenavides23/CertPhish/internal/collector/certificatetransparency"
+	"github.com/carlosbenavides23/CertPhish/internal/collector/config"
+	"github.com/carlosbenavides23/CertPhish/internal/collector/metrics"
+	"github.com/carlosbenavides23/CertPhish/internal/event"
 )
 
 const CooperativeShutdown = 25 * time.Second
