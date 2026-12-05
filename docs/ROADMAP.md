@@ -86,7 +86,27 @@ Status: complete. CertPhish now has one root Go module, `github.com/carlosbenavi
 
 Validation from the root: package resolution, executable build, `--version`, sample-configuration `validate`, all existing affected offline tests and `git diff --check` passed. Socket-based offline fixtures required execution outside the socket-restricted sandbox; no real CT requests or Phase 2 experiments were run.
 
-This is the approved structural prerequisite for Detection Core. No detector directory or placeholder was created; Task 3.1 has not started. Phase 2 remains closed with its existing limitations.
+This is the approved structural prerequisite for Detection Core. No detector directory or placeholder was created; the subsequent contracts decision is recorded in Task 3.1 below. Phase 2 remains closed with its existing limitations.
+
+## Task 3.1 — Detection contracts and evaluation criteria
+
+Status: complete (documentation and owner decisions only). The approved [detection contracts](ARCHITECTURE.md#detection-contracts--task-31), [completeness semantics](DETECTION.md#assessment-completeness) and [separate acceptance dimensions](EXPERIMENTATION.md#detection-core-acceptance--task-31) govern future implementation. No detector code or directory was introduced. Task 3.2 has not started.
+
+### Pending decisions by subsequent task
+
+The assignments below record unresolved work; they do not approve the internal research proposal's algorithms, policies, data choices or concrete implementation structures. Dependencies and detailed implementation scope still require approval before each task starts.
+
+| Task | Pending decisions |
+|---|---|
+| 3.2 — Normalization and provenance | Exact DNS/IDN/Unicode/punycode/wildcard handling, PSL policy, CN/provenance treatment, implementation/dependency and data versions, input limits and their disposition. |
+| 3.3 — Catalog and configuration | Verified initial brands/official domains, alias languages and matching scopes, ambiguity, exceptions, schema/file organization and validation policy. |
+| 3.4 — Features and evaluator | Rule algorithms and applicability, comparison spans, feature/evidence structures and Unicode coverage. Incorporate microbenchmarks and initial uncached measurement under the approved acceptance criteria. |
+| 3.5 — Classification and explanations | Correlation treatment, weights, thresholds, score/priority availability for insufficient incomplete evidence, tier eligibility and concrete explanation/policy identifiers. |
+| 3.6 — Certificate context | Context relationships and attribution, any scoring contribution, context limits and handling of missing/anomalous metadata. No automatic cross-name risk transfer. |
+| 3.7 — Reuse and novelty | Whether/when measured costs justify caching; cache keys, bounds, invalidation, novelty scope and any output coalescing policy. Establish the uncached evaluator reference first. |
+| 3.8 — Consumer integration | Concrete result/consumer interfaces, ownership and partial-result/error publication, cancellation details consistent with synchronous completion. No additional queues or detector concurrency in the initial model. |
+| 3.9 — Capacity and optimizations | Representative workloads/catalog sizes, resource budgets and measurement-based optimization proposals; no requirement to optimize or achieve the reference rate at any cost. |
+| 3.10 — Quality calibration | Labeled corpus and review process, review capacity, evidence sufficiency, policy calibration and quantitative quality goals only when representative evidence supports them. Functional and calibrated status remain separate. |
 
 ## Finalized decisions
 

@@ -22,7 +22,7 @@ flowchart TD
     S[JSONL samples] --> A
 ```
 
-The diagram represents the logical flow; experimental replay must use a destination isolated from operational SQLite. Low-priority candidates may contribute to aggregate counters but are not stored individually during normal operation.
+The diagram represents the eventual system flow, including later enrichment and persistence. Detector output itself includes all priorities under the Task 3.1 contract below; discard/persistence decisions belong to the corresponding consumer. Experimental replay must use a destination isolated from operational SQLite. Low-priority candidates may contribute to aggregate counters but are not stored individually during normal operation.
 
 ## Module boundaries
 
@@ -42,6 +42,32 @@ The diagram represents the logical flow; experimental replay must use a destinat
 | CLI | Expose operations and output formats without incorporating detection logic. |
 
 These are modules within one application, not separate services or a requirement to create one package per row. Favor small, useful interfaces and avoid premature abstractions.
+
+## Detection contracts — Task 3.1
+
+Status: owner-approved architecture and acceptance contract; the detector is not implemented. Its location is `internal/detection/`. The input remains the existing `event.Event` from `internal/event`, without initial changes or certificate reparsing. Detection depends on this shared contract, not collector-specific models, acquisition, parser or checkpoint internals. Existing field absence, identity scope, provenance and ownership semantics remain applicable.
+
+### Analysis and result boundaries
+
+Evaluate each full DNS name or wildcard pattern individually, preserving shared certificate context. Registrable domains may provide context but must not merge candidate identities. A finding about one name must not automatically transfer risk to another name in the same certificate. Detailed normalization, wildcard representation and name provenance policies remain for their implementation tasks.
+
+Separate the event assessment from its individual domain assessments. The approved semantic output requirements below do not prescribe Go structs, signatures, encodings or numeric policy parameters.
+
+| Result responsibility | Required information |
+|---|---|
+| Event assessment | Event identity where available, source/observation provenance, shared certificate context, event diagnostics, coverage/completeness and association with the individual domain assessments. An event with no valid candidates must be represented explicitly. |
+| Domain assessment | Individual name/pattern identity and provenance, score, priority, findings, coverage, completeness and novelty, with traceability to its event context. |
+| Findings and policy traceability | Evidence sufficient to explain the assessment and its score/priority, identification of the evaluation policy and the rules/configuration used. Concrete version identifiers and evidence structures remain pending. |
+
+Produce assessments for all priorities. The corresponding consumer owns persistence decisions; the detector must not suppress low-priority results to implement storage policy. The system-level low/medium/high retention rules remain in [Storage](STORAGE.md#data-policy). Novelty and risk are separate indicators; novelty does not establish maliciousness or domain registration age. Priority and completeness are also independent; see [Detection](DETECTION.md#assessment-completeness).
+
+### Execution, errors and completion
+
+Begin synchronously and sequentially using the existing delivery queue of 1,000 waiting events plus its existing single callback. Introduce no detector queue or detector concurrency initially. Delivery completes only after analysis and synchronous consumption of the result have completed; returning successfully after enqueueing unfinished detector/output work would violate this contract. Completion of the callback is not a transactional persistence acknowledgement and does not strengthen source checkpoint or crash-durability guarantees.
+
+Invalid names produce nonfatal diagnostics; valid peers may still be evaluated. No-valid-candidate events are explicit results, not internal failures or invented low-priority candidates. Internal errors propagate through the existing delivery error contract. Detection and result consumption must honor cooperative cancellation; unfinished work must not be represented as a completed assessment. Exact partial-result publication and result-consumer interfaces remain to be specified before integration, without changing these semantics.
+
+Any subsequent optimization or concurrency change requires measurement and justification. Functional, performance and detection-quality acceptance are separate and defined in [Experimentation](EXPERIMENTATION.md#detection-core-acceptance--task-31).
 
 ## Integrated upstream source
 

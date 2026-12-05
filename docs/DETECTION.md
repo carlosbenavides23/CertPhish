@@ -24,7 +24,7 @@ Certificate names and validity dates do not substitute for actual domain registr
 1. Normalize and extract names from the CT event; interpret entry type and relevant metadata.
 2. Apply inexpensive in-memory rules, avoid duplicate work, and preselect candidates.
 3. Enrich only preselected candidates. Calibrate the initial filter to avoid unnecessarily sacrificing coverage.
-4. Combine evidence and classify; persist only medium and high priorities.
+4. Combine evidence and classify; produce all priorities for the corresponding consumer to apply persistence policy.
 
 The first iteration will prioritize lexical, temporal, identity, and certificate rules. Actual registration age requires RDAP or another appropriate source; do not invent it from certificate dates. DNS, reputation, and campaign correlation will be incorporated selectively according to measured benefit.
 
@@ -37,6 +37,14 @@ The first iteration will prioritize lexical, temporal, identity, and certificate
 | High | Strong, convergent evidence warranting prioritized review. | Yes |
 
 Keep risk and novelty as separate indicators to encourage early investigation without confusing novelty with maliciousness. Scores must be explainable and must not be presented as probabilities. Avoid repeatedly adding signals representing the same phenomenon.
+
+## Assessment completeness
+
+Task 3.1 approves priority and completeness as independent dimensions. Incomplete analysis must not automatically assign low priority or imply that a candidate is benign. Preserve findings sufficient to support medium or high priority even when other analysis is unfinished. If the available evidence does not support a priority, report that limitation explicitly rather than using low as a default for missing work; the concrete representation remains pending.
+
+Coverage must describe what was evaluated and what remains unexamined; completeness must make unfinished analysis visible. Invalid names are nonfatal diagnostics, and an event without valid candidates has an explicit event-level outcome. These states must not be conflated with a fully evaluated domain yielding low priority. Risk and novelty remain separate: missing history or a first local observation is not a risk conclusion.
+
+The [architectural contract](ARCHITECTURE.md#detection-contracts--task-31) defines input, output and synchronous delivery boundaries. Algorithms, correlation handling, scoring parameters, normalization, alias scopes and exceptions remain subject to their later task decisions. Task 3.1 does not approve the illustrative weights below.
 
 ## Configurable rules
 
